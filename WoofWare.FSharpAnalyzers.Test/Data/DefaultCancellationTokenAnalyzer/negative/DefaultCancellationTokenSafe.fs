@@ -32,3 +32,9 @@ let iterate (tokens : CancellationToken list) =
             do! Task.Delay (1, CancellationToken.None)
             ct.ThrowIfCancellationRequested ()
     }
+
+let comprehensions (tokens : CancellationToken list) =
+    let a = [ for ct in tokens -> Task.Delay (1, CancellationToken.None) ]
+    let b = [| for ct in tokens -> Task.Delay (1, CancellationToken.None) |]
+    let c = seq { for ct in tokens -> Task.Delay (1, CancellationToken.None) }
+    a, b, c

@@ -24,7 +24,7 @@ Use the [suppression comment](https://github.com/ionide/FSharp.Analyzers.SDK/blo
 
 ## DefaultCancellationTokenAnalyzer
 
-Checks task-returning member calls ending in `CancellationToken.None` or `Unchecked.defaultof<CancellationToken>` inside a function taking a token. Deliberately independent work, such as cleanup, can be suppressed.
+Checks task-returning member calls ending in `CancellationToken.None` or `Unchecked.defaultof<CancellationToken>` inside a function taking a token. The rule uses declared parameters of functions, methods and named local functions. It does not infer new parameters from anonymous lambdas or computation expression bindings. Deliberately independent work, such as cleanup, can be suppressed.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-DEFAULT-CT`.
 

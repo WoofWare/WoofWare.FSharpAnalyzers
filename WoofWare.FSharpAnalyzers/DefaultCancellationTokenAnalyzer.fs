@@ -19,10 +19,10 @@ module DefaultCancellationTokenAnalyzer =
     let private token ty =
         Typed.typeName ty = Some "System.Threading.CancellationToken"
 
-    // A generated continuation can bind a token even when no caller
-    // supplied a token to the enclosing function.
-    let private tokenParameter (v : FSharpMemberOrFunctionOrValue) =
-        not v.IsCompilerGenerated && token v.FullType
+    // Lambda parameters also represent loop variables and bind continuations.
+    // Use declared parameter groups instead, including wildcard parameters.
+    let private acceptsToken (groups : FSharpMemberOrFunctionOrValue list list) =
+        groups |> List.exists (List.exists (fun v -> token v.FullType))
 
     let private isDefault (expr : FSharpExpr) =
         token expr.Type
@@ -38,7 +38,17 @@ module DefaultCancellationTokenAnalyzer =
         let rec visit hasToken expr =
             match expr with
             | Quote _ -> ()
-            | Lambda (v, body) -> visit (hasToken || tokenParameter v) body
+            | Let ((v, (Lambda _ as rhs), _), body) when v.IsFunction && not v.IsCompilerGenerated ->
+                let localToken =
+                    v.CurriedParameterGroups |> Seq.exists (Seq.exists (fun p -> token p.Type))
+
+                visit (hasToken || localToken) rhs
+                visit hasToken body
+            | ObjectExpr (_, baseCall, members, interfaces) ->
+                visit hasToken baseCall
+
+                for m in members @ List.collect snd interfaces do
+                    visit (hasToken || acceptsToken m.CurriedParameterGroups) m.Body
             | _ ->
                 match expr with
                 | Call (_, f, _, _, args) when hasToken && f.IsMember ->
@@ -68,7 +78,7 @@ module DefaultCancellationTokenAnalyzer =
 
                 expr.ImmediateSubExpressions |> Seq.iter (visit hasToken)
 
-        Typed.walkBodies (fun _ groups body -> visit (groups |> List.concat |> List.exists tokenParameter) body) tree
+        Typed.walkBodies (fun _ groups body -> visit (acceptsToken groups) body) tree
 
         List.ofSeq warnings
 
