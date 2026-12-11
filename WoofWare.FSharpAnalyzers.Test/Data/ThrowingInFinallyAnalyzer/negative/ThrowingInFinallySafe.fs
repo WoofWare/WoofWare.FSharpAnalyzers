@@ -20,3 +20,19 @@ let deferred f =
         f ()
     finally
         (fun () -> (failwith "later" : unit)) |> ignore
+
+let selective f =
+    try
+        f ()
+    finally
+        try
+            ()
+        with :? System.IO.IOException ->
+            ()
+
+let partial f =
+    try
+        f ()
+    finally
+        let deferred : int -> unit = failwithf "bad %d"
+        ignore deferred

@@ -225,7 +225,7 @@ If you genuinely need the `Delay` behavior for laziness, consider making this ex
 
 ## ThrowingInFinallyAnalyzer
 
-Warns about direct F# throwing functions in synchronous `finally` blocks, using the same list as `ThrowingInDisposeAnalyzer`. A nested handler protects its try body. The check does not infer exceptions from arbitrary calls or follow deferred work.
+Reports direct `raise`, `failwith`, `invalidArg`, `invalidOp` and `nullArg` calls in synchronous `finally` blocks. Skips protected try bodies, deferred callbacks, formatting functions and reraises, which the compiler can insert for selective handlers.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-THROWING-FINALLY`.
 

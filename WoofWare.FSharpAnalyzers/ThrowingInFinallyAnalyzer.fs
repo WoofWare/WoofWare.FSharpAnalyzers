@@ -23,7 +23,13 @@ module ThrowingInFinallyAnalyzer =
             match expr with
             | Quote _ -> ()
             | Lambda (_, body) -> visit false body
-            | ObjectExpr _ -> ()
+            | FastIntegerForLoop (first, last, Lambda (_, body), _, _, _) ->
+                List.iter (visit inCleanup) [ first ; last ; body ]
+            | ObjectExpr (_, baseCall, members, interfaces) ->
+                visit inCleanup baseCall
+
+                for m in members @ List.collect snd interfaces do
+                    visit false m.Body
             | TryFinally (body, cleanup, _, _) ->
                 visit inCleanup body
                 visit true cleanup
@@ -32,9 +38,14 @@ module ThrowingInFinallyAnalyzer =
                 visit inCleanup handler
             | _ ->
                 match expr with
-                | Call (_, f, _, _, _) when
+                | Typed.Invocation (f, _) when
                     inCleanup
-                    && Map.containsKey f.FullName ThrowingInDisposeAnalyzer.throwingFunctions
+                    &&
+                    // Only primitive throws. Formatting functions may be partial,
+                    // and selective handlers contain implicit reraises.
+                    match Map.tryFind f.FullName ThrowingInDisposeAnalyzer.throwingFunctions with
+                    | Some ("raise" | "failwith" | "invalidArg" | "invalidOp" | "nullArg") -> true
+                    | _ -> false
                     ->
                     warnings.Add (
                         Typed.warning

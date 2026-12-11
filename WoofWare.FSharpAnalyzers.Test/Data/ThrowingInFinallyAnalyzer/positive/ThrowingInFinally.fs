@@ -12,3 +12,9 @@ let conditional f bad =
     finally
         if bad then
             invalidOp "cleanup"
+
+let piped f =
+    try
+        f ()
+    finally
+        System.Exception () |> raise

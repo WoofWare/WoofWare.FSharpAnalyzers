@@ -1,2 +1,3 @@
 WOOF-THROWING-FINALLY | Warning | (7,8--7,33) | An exception from finally can mask the original failure. Handle cleanup errors explicitly.
 WOOF-THROWING-FINALLY | Warning | (14,12--14,31) | An exception from finally can mask the original failure. Handle cleanup errors explicitly.
+WOOF-THROWING-FINALLY | Warning | (20,8--20,36) | An exception from finally can mask the original failure. Handle cleanup errors explicitly.
