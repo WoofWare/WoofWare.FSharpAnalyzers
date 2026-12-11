@@ -10,3 +10,12 @@ let rec repeat n : Task<unit> =
         do! Task.Yield ()
         return! repeat (n + 1)
     }
+
+let rec loop (a, b) : Task<int> =
+    task {
+        if a = 0 then
+            return b
+        else
+            let next = a - 1, b + 1
+            return! loop next
+    }
