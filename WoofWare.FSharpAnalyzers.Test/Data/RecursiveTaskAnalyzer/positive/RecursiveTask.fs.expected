@@ -1,0 +1,2 @@
+WOOF-RECURSIVE-TASK | Warning | (6,47--6,59) | Recursive return! in a task can grow the stack or retain a chain of tasks. Consider a loop.
+WOOF-RECURSIVE-TASK | Warning | (11,16--11,30) | Recursive return! in a task can grow the stack or retain a chain of tasks. Consider a loop.
