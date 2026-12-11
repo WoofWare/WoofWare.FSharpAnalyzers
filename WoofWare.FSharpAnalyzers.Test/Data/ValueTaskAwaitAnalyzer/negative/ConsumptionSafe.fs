@@ -37,3 +37,7 @@ let methods (v : ValueTask<int>) =
         }
 
     v.AsTask ()
+
+let cold (v : ValueTask) =
+    let _ = async { return v.AsTask () }
+    v.AsTask ()

@@ -92,6 +92,18 @@ module ValueTaskAwaitAnalyzer =
             awaited work |> Option.map (fun v -> v, false, work.Range)
         | _ -> None
 
+    // Only the built-in task expressions start at construction. Other
+    // builders may return a cold workflow, so check their Delay bodies
+    // independently, just like any other deferred function.
+    let private startsImmediately =
+        function
+        | Some (Value v) when v.IsCompilerGenerated && v.FullType.HasTypeDefinition ->
+            match v.FullType.TypeDefinition.TryFullName with
+            | Some "Microsoft.FSharp.Control.TaskBuilder"
+            | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" -> true
+            | _ -> false
+        | _ -> false
+
     type private Uses = System.Collections.Immutable.ImmutableDictionary<FSharpMemberOrFunctionOrValue, Use>
 
     let analyze (typedTree : FSharpImplementationFileContents) =
@@ -153,7 +165,7 @@ module ValueTaskAwaitAnalyzer =
                 uses
             | FastIntegerForLoop (lo, hi, Lambda (v, body), _, _, _) -> walk (Some [ v ]) (next (next uses lo) hi) body
             | WhileLoop (guard, body, _) -> walk (Some []) (walk (Some []) uses guard) body
-            | Call (_, f, _, _, args) when
+            | Call (receiver, f, _, _, args) when
                 f.ApparentEnclosingEntity
                 |> Option.bind _.TryFullName
                 |> Option.exists builderMatches
@@ -169,7 +181,7 @@ module ValueTaskAwaitAnalyzer =
 
                     iteration (iteration uses guard) body
                 | "For", [ items ; Lambda (v, body) ] -> walk (Some [ v ]) (next uses items) body
-                | "Delay", [ Lambda (v, body) ] -> walk (bind v) uses body
+                | "Delay", [ Lambda (v, body) ] when startsImmediately receiver -> walk (bind v) uses body
                 | ("Bind" | "BindReturn" | "Using" | "TryFinally" | "TryWith"), [ input ; Lambda (v, body) ] ->
                     walk (bind v) (next uses input) body
                 | _ -> (uses, expr.ImmediateSubExpressions) ||> List.fold next

@@ -21,6 +21,9 @@ module ValueTaskTests =
                                 yield $"if cond then return! {a} else return! {b}", false
                                 yield $"let! _ = {a} in if cond then return! {b} else return 0", name = "v"
                                 yield $"let! _ = {a} in return! task {{ return! {b} }}", name = "v"
+                                yield $"let _ = async {{ return task {{ return! {a} }} }} in return! {b}", false
+                                yield $"let _ = seq {{ yield task {{ return! {a} }} }} in return! {b}", false
+                                yield $"let _ = lazy (task {{ return! {a} }}) in return! {b}", false
                                 yield $"let! _ = {a} in return! (fun () -> task {{ return! {b} }}) ()", name = "v"
 
                                 yield
