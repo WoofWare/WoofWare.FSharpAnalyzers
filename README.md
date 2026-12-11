@@ -96,6 +96,12 @@ let referenceEquals<'a when 'a : not struct> (x : 'a) (y : 'a) : bool =
 
 This prevents both issues: the `not struct` constraint prevents value types from being passed, and the type parameter `'a` ensures both arguments are the same type.
 
+## UncheckedTryResultAnalyzer
+
+Checks `snd`, `|> snd` and simple `let _, value = ...` projections of known .NET out-parameter calls. Covers common primitive parsers, dictionary lookups, concurrent queues and channel reads. A failed parse can otherwise look exactly like a successful parse of zero.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-TRY-RESULT`.
+
 ## StreamReadAnalyzer
 
 Detects calls to `Stream.Read` and `Stream.ReadAsync` where the return value is explicitly ignored.

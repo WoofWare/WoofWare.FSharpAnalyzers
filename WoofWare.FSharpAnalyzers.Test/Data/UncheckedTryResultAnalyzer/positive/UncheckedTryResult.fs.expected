@@ -1,0 +1,5 @@
+WOOF-TRY-RESULT | Warning | (8,25--8,41) | Check the success flag from TryParse before using its output.
+WOOF-TRY-RESULT | Warning | (11,19--11,34) | Check the success flag from TryGetValue before using its output.
+WOOF-TRY-RESULT | Warning | (14,42--14,57) | Check the success flag from TryDequeue before using its output.
+WOOF-TRY-RESULT | Warning | (15,38--15,50) | Check the success flag from TryPeek before using its output.
+WOOF-TRY-RESULT | Warning | (16,41--16,53) | Check the success flag from TryRead before using its output.
