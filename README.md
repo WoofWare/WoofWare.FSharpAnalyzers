@@ -144,6 +144,12 @@ Always create `TaskCompletionSource<T>` with `TaskCreationOptions.RunContinuatio
 let tcs = TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously)
 ```
 
+## DiscardedAsyncWorkAnalyzer
+
+Flags direct discards of `Async`, `Task` and `ValueTask`, including generic tasks. Awaiting a task and ignoring its payload is fine. For deliberate fire-and-forget work, make failure handling explicit in a helper.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-DROPPED-ASYNC`.
+
 ## EarlyReturnAnalyzer
 
 Detects `return` and `return!` expressions used in non-terminal positions inside `async { }`, `task { }`, and related computation expressions.
