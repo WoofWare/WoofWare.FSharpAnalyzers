@@ -18,9 +18,7 @@ module UncheckedWhenAnyAnalyzer =
     let private analyze =
         Discard.collect (fun site ->
             match site with
-            | Discard.Awaited ((Call (_, f, _, _, _) as work), _) when
-                f.FullName = "System.Threading.Tasks.Task.WhenAny"
-                ->
+            | Discard.Winner work ->
                 Some (
                     Typed.warning
                         Name

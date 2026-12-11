@@ -8,3 +8,9 @@ let race (a : Task) (b : Task) (ts : Task<int>[]) =
         let! _ = Task.WhenAny ts
         return ()
     }
+
+let piped (ts : Task[]) =
+    task {
+        let! _ = ts |> Task.WhenAny
+        return ()
+    }

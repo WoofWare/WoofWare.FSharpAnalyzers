@@ -1,2 +1,3 @@
 WOOF-WHEN-ANY | Warning | (7,17--7,36) | WhenAny completes successfully even if the winner failed or was cancelled. Observe the winning task.
 WOOF-WHEN-ANY | Warning | (8,17--8,32) | WhenAny completes successfully even if the winner failed or was cancelled. Observe the winning task.
+WOOF-WHEN-ANY | Warning | (14,17--14,35) | WhenAny completes successfully even if the winner failed or was cancelled. Observe the winning task.
