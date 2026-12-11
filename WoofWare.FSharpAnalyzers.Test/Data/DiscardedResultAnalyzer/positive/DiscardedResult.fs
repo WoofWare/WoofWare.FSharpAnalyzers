@@ -19,3 +19,20 @@ let dropAsync () =
         let! _ = async.Return (save ())
         return ()
     }
+
+let named () =
+    async {
+        let! _outcome = async.Return (save ())
+        return ()
+    }
+
+let namedTask () =
+    task {
+        let! _outcome = Task.FromResult (save ())
+        return ()
+    }
+
+let generalized () =
+    let _ = Error "failed"
+    let _ = Ok 42
+    ()
