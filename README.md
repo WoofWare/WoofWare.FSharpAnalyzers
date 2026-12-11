@@ -16,6 +16,12 @@ If you find false negatives or false positives, please do raise GitHub issues!
 
 # Analyzers
 
+## DiscardedResultAnalyzer
+
+Warns when a `Result` is ignored directly or as an unused binding after `let!`. This includes `Result<unit, _>`, where the error may be the only useful information.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-DISCARDED-RESULT`.
+
 ## MissingCancellationTokenAnalyzer
 
 Prompts you to use overloads of `Task`/`ValueTask`-returning methods that take `CancellationToken`s.

@@ -1,0 +1,5 @@
+WOOF-DISCARDED-RESULT | Warning | (8,4--8,11) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (9,12--9,17) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (10,12--10,19) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (13,17--13,42) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (19,17--19,39) | This Result is discarded. Handle the Error case or propagate the result.
