@@ -13,3 +13,13 @@ let once (v : ValueTask<int>) =
 
 let either flag (v : ValueTask) =
     if flag then v.AsTask () else v.AsTask ()
+
+let fresh (items : ValueTask<int> option list) =
+    task {
+        for item in items do
+            match item with
+            | Some v ->
+                let! _ = v
+                ()
+            | None -> ()
+    }

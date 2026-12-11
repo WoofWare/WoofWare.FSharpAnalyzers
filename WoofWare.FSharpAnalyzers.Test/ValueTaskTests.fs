@@ -1,0 +1,59 @@
+namespace WoofWare.FSharpAnalyzers.Test
+
+open FSharp.Analyzers.SDK.Testing
+open NUnit.Framework
+open WoofWare.FSharpAnalyzers
+
+module ValueTaskTests =
+    [<Test>]
+    let ``two uses conflict only on one path through the same symbol`` () =
+        task {
+            let! options = ProjectOptions.get.Force ()
+            let forms = [ "" ; ".ConfigureAwait(false)" ; ".AsTask()" ]
+
+            let cases =
+                [
+                    for first in forms do
+                        for second in forms do
+                            for name in [ "v" ; "w" ] do
+                                let a, b = "v" + first, name + second
+                                yield $"let! _ = {a} in return! {b}", name = "v"
+                                yield $"if cond then return! {a} else return! {b}", false
+                                yield $"let! _ = {a} in if cond then return! {b} else return 0", name = "v"
+                                yield $"let! _ = {a} in return! task {{ return! {b} }}", name = "v"
+                ]
+
+            let lines =
+                cases
+                |> List.mapi (fun i (body, _) ->
+                    $"let f{i} (v: ValueTask<int>) (w: ValueTask<int>) cond = task {{ {body} }}"
+                )
+
+            let code =
+                String.concat "\n" ("module Paths" :: "open System.Threading.Tasks" :: lines)
+
+            let ctx = getContext options code
+            let! messages = ValueTaskAwaitAnalyzer.cliAnalyzer ctx
+            let actual = messages |> List.countBy _.Range.StartLine |> Map.ofList
+            let expected = cases |> List.filter snd |> List.length
+            Assert.That (expected, Is.EqualTo 27)
+
+            for i, (body, warn) in List.indexed cases do
+                let count = Map.tryFind (i + 3) actual |> Option.defaultValue 0
+
+                if count <> (if warn then 1 else 0) then
+                    failwith $"Expected warning = {warn}, got {count} for {body}"
+
+            // Suppression must apply to the repeated operation, even when Bind
+            // is labelled with the continuation's range by the compiler.
+            for message in messages do
+                let r = message.Range
+                let line = lines.[r.StartLine - 3]
+
+                let expectedStart =
+                    line.LastIndexOf ("return! v", System.StringComparison.Ordinal)
+                    + "return! ".Length
+
+                if r.StartColumn <> expectedStart then
+                    failwith $"Expected operation at {expectedStart}, got {r} for {line}"
+        }

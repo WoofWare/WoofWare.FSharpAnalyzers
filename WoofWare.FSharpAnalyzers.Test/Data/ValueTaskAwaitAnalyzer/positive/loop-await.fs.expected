@@ -1,1 +1,1 @@
-WOOF-VALUETASK-AWAIT | Warning | (13,12--13,39) | ValueTask 'vt' is awaited inside a loop at line 13. ValueTask should only be awaited once as subsequent awaits produce undefined behavior. Consider using Task instead or restructure to await only once.
+WOOF-VALUETASK-AWAIT | Warning | (12,26--12,28) | ValueTask 'vt' is awaited inside a loop at line 12. ValueTask should only be awaited once as subsequent awaits produce undefined behavior. Consider using Task instead or restructure to await only once.
