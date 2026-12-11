@@ -38,13 +38,19 @@ module ThrowingInFinallyAnalyzer =
                 visit inCleanup handler
             | _ ->
                 match expr with
-                | Typed.Invocation (f, _) when
+                | Typed.Invocation (f, args) when
                     inCleanup
                     &&
                     // Only primitive throws. Formatting functions may be partial,
                     // and selective handlers contain implicit reraises.
                     match Map.tryFind f.FullName ThrowingInDisposeAnalyzer.throwingFunctions with
-                    | Some ("raise" | "failwith" | "invalidArg" | "invalidOp" | "nullArg") -> true
+                    // An explicit raise has a call site distinct from its argument.
+                    // FCS gives implicit match failures the scrutinee's range for both.
+                    | Some "raise" ->
+                        match args with
+                        | [ exn ] -> expr.Range <> exn.Range
+                        | _ -> false
+                    | Some ("failwith" | "invalidArg" | "invalidOp" | "nullArg") -> true
                     | _ -> false
                     ->
                     warnings.Add (

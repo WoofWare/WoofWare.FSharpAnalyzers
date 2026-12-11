@@ -1,5 +1,7 @@
 module ThrowingInFinallySafe
 
+#nowarn "25"
+
 let handled f =
     try
         f ()
@@ -36,3 +38,12 @@ let partial f =
     finally
         let deferred : int -> unit = failwithf "bad %d"
         ignore deferred
+
+let generated () =
+    try
+        ()
+    finally
+        let (Some value) = Some 1
+
+        match Some value with
+        | Some _ -> ()

@@ -18,3 +18,9 @@ let piped f =
         f ()
     finally
         System.Exception () |> raise
+
+let explicitFailure () =
+    try
+        ()
+    finally
+        raise (MatchFailureException ("file", 1, 0))
