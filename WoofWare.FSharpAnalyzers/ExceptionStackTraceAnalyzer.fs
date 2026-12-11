@@ -20,6 +20,7 @@ module ExceptionStackTraceAnalyzer =
     // Crossing a lambda (including a delayed computation) can make reraise illegal.
     let rec private tail caught =
         function
+        | Let (_, rest)
         | Sequential (_, rest) -> tail caught rest
         | Call (None, f, _, _, [ Value v ]) as call when
             v = caught && f.FullName = "Microsoft.FSharp.Core.Operators.raise"
@@ -37,6 +38,7 @@ module ExceptionStackTraceAnalyzer =
             | Quote _
             | Lambda _
             | ObjectExpr _ -> ()
+            | FastIntegerForLoop (_, _, Lambda (_, body), _, _, _) -> visit body
             | TryWith (body, _, _, caught, handler, _, _) ->
                 tail caught handler |> Option.iter warnings.Add
                 visit body
