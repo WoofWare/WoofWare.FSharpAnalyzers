@@ -35,8 +35,16 @@ module UncheckedTryResultAnalyzer =
 
     // F# packages the call and its out argument into a tuple. Require the same
     // local to be passed by address and returned as the second component.
-    let private check =
-        function
+    let private check expr =
+        let value =
+            match expr with
+            | Call (None, pipe, _, _, [ _ ; Lambda (_, body) ]) when
+                pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)"
+                ->
+                body
+            | _ -> expr
+
+        match value with
         | Let ((output, DefaultValue _, _), NewTuple (_, [ Call (_, f, _, _, args) as call ; Value value ])) when
             value = output && known f
             ->
@@ -52,27 +60,37 @@ module UncheckedTryResultAnalyzer =
             | _ -> None
         | _ -> None
 
-    let rec private mentions pair =
-        function
-        | Value v -> v = pair
-        | e -> e.ImmediateSubExpressions |> Seq.exists (mentions pair)
+    let private analyze tree =
+        // For tuple destructuring prove that the second projection is the
+        // only read of the generated pair, irrespective of binding order.
+        let seen = System.Collections.Generic.HashSet<FSharpMemberOrFunctionOrValue>()
+        let repeated = System.Collections.Generic.HashSet<FSharpMemberOrFunctionOrValue>()
+        let projections = ResizeArray<FSharpMemberOrFunctionOrValue * Message>()
 
-    let private analyze =
-        Typed.collect (
-            function
-            | Call (None, f, _, _, [ arg ]) when f.FullName = "Microsoft.FSharp.Core.Operators.snd" -> check arg
-            | Call (None, pipe, _, _, [ arg ; Lambda (x, Call (None, f, _, _, [ Value y ])) ]) when
-                pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)"
-                && x = y
-                && f.FullName = "Microsoft.FSharp.Core.Operators.snd"
-                ->
-                check arg
-            | Let ((pair, arg, _), Let ((_, TupleGet (_, 1, Value v), _), body)) when
-                pair.IsCompilerGenerated && pair = v && not (mentions pair body)
-                ->
-                check arg
-            | _ -> None
-        )
+        let direct =
+            Typed.collect
+                (function
+                | Value v ->
+                    if not (seen.Add v) then
+                        repeated.Add v |> ignore
+
+                    None
+                | Typed.Invocation (f, [ arg ]) when f.FullName = "Microsoft.FSharp.Core.Operators.snd" -> check arg
+                | Let ((pair, arg, _), Let ((_, TupleGet (_, 1, Value v), _), _)) when
+                    pair.IsCompilerGenerated && pair = v
+                    ->
+                    check arg |> Option.iter (fun m -> projections.Add (pair, m))
+                    None
+                | _ -> None)
+                tree
+
+        [
+            yield! direct
+            for pair, message in projections do
+                if not (repeated.Contains pair) then
+                    yield message
+        ]
+        |> List.sortBy (fun m -> m.Range.StartLine, m.Range.StartColumn)
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =

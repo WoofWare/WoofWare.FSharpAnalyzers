@@ -98,7 +98,7 @@ This prevents both issues: the `not struct` constraint prevents value types from
 
 ## UncheckedTryResultAnalyzer
 
-Checks `snd`, `|> snd` and simple `let _, value = ...` projections of known .NET out-parameter calls. Covers common primitive parsers, dictionary lookups, concurrent queues and channel reads. A failed parse can otherwise look exactly like a successful parse of zero.
+Checks `snd`, `|> snd` and simple function-local `let _, value = ...` projections of known .NET out-parameter calls. Covers common primitive parsers, dictionary lookups, concurrent queues and channel reads. A failed parse can otherwise look exactly like a successful parse of zero.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-TRY-RESULT`.
 

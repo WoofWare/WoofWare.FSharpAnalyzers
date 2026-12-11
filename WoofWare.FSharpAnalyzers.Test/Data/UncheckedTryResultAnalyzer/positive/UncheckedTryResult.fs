@@ -14,3 +14,5 @@ let lookup (d : Dictionary<int, string>) =
 let pop (q : ConcurrentQueue<int>) = snd (q.TryDequeue ())
 let peek (q : ConcurrentQueue<int>) = q.TryPeek () |> snd
 let read (c : ChannelReader<int>) = snd (c.TryRead ())
+
+let piped (s : string) = s |> Int32.TryParse |> snd
