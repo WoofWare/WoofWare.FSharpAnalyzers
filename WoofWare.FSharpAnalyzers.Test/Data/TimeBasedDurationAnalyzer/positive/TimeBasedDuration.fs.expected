@@ -1,0 +1,2 @@
+WOOF-WALL-CLOCK | Warning | (7,4--7,27) | Wall-clock time can jump. For elapsed time use Stopwatch.GetTimestamp and Stopwatch.GetElapsedTime.
+WOOF-WALL-CLOCK | Warning | (11,4--11,30) | Wall-clock time can jump. For elapsed time use Stopwatch.GetTimestamp and Stopwatch.GetElapsedTime.
