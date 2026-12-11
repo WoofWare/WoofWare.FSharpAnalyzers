@@ -11,3 +11,11 @@ let check (reader : TextReader) buffer =
     }
 
 let single (reader : TextReader) = reader.Read () |> ignore
+
+let checkedMutable (stream : Stream) bytes =
+    let mutable count = stream.Read (bytes, 0, 1)
+
+    if count < 0 then
+        count <- 0
+
+    count

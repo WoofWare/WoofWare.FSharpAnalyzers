@@ -16,15 +16,18 @@ module StreamReadAnalyzer =
     let ShortDescription = "Check discarded Stream and TextReader buffer counts"
 
     let private analyze tree =
-        Discard.collect
+        // A custom builder can forward a Task<int> to its continuation.
+        // Check that the continuation actually receives the read count.
+        Discard.collectWith
+            (fun bind -> bind.DisplayName = "Bind")
             (fun site ->
-                let call =
+                let call, receivesCount =
                     match site with
-                    | Discard.Direct e
-                    | Discard.Awaited (e, _) -> e
+                    | Discard.Direct e -> e, true
+                    | Discard.Awaited (e, ty) -> e, Typed.typeName ty = Some "System.Int32"
 
                 match call with
-                | Call (_, f, _, _, _ :: _) ->
+                | Call (_, f, _, _, _ :: _) when receivesCount ->
                     let units =
                         match f.FullName with
                         | "System.IO.Stream.Read"
