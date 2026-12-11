@@ -15,3 +15,12 @@ let data = <@ Task.FromResult 1 |> ignore @>
 let shadow () =
     let ignore (t : Task<int>) = t.IsCompleted
     Task.FromResult 1 |> ignore
+
+type DerivedTask (action : System.Action) =
+    inherit Task (action)
+
+let winner (a : Task) (b : Task) =
+    task {
+        let! _ = Task.WhenAny (a, b)
+        return ()
+    }

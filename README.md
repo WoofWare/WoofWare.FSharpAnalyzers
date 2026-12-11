@@ -146,7 +146,7 @@ let tcs = TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchro
 
 ## DiscardedAsyncWorkAnalyzer
 
-Flags direct discards of `Async`, `Task` and `ValueTask`, including generic tasks. Awaiting a task and ignoring its payload is fine. For deliberate fire-and-forget work, make failure handling explicit in a helper.
+Detects discarded `Async`, `Task` and `ValueTask` computations. A `let!` can also drop work when its payload is itself asynchronous. `UncheckedWhenAnyAnalyzer` handles discarded race winners separately.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-DROPPED-ASYNC`.
 

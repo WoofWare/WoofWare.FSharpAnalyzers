@@ -17,11 +17,10 @@ module DiscardedAsyncWorkAnalyzer =
 
     let private analyze =
         Discard.collect (fun site ->
-            match site with
-            | Discard.Direct work ->
+            let check (work : FSharpExpr) ty =
                 let warn = Typed.warning Name Code work.Range >> Some
 
-                match Typed.typeName work.Type with
+                match Typed.typeName ty with
                 | Some "Microsoft.FSharp.Control.FSharpAsync`1" ->
                     warn "Discarding an Async does not start it. Run or return the computation."
                 | Some "System.Threading.Tasks.Task"
@@ -31,7 +30,11 @@ module DiscardedAsyncWorkAnalyzer =
                     warn
                         "This task is discarded. Await it or explicitly arrange to observe its completion and failures."
                 | _ -> None
-            | _ -> None
+
+            match site with
+            | Discard.Direct e -> check e e.Type
+            | Discard.Winner _ -> None
+            | Discard.Awaited (work, ty) -> check work ty
         )
 
     [<CliAnalyzer(Name, ShortDescription)>]
