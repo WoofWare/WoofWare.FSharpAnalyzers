@@ -38,7 +38,10 @@ module TimeBasedDurationAnalyzer =
                 match clock rhs with
                 | Some getter when not v.IsMutable -> walk ((v, getter) :: clocks) body
                 | _ -> walk clocks body
-            | Call (None, op, _, _, [ now ; Value start ]) when op.FullName = "Microsoft.FSharp.Core.Operators.(-)" ->
+            | Call (None, op, _, _, [ now ; Value start ]) when
+                op.FullName = "Microsoft.FSharp.Core.Operators.(-)"
+                || op.FullName = "Microsoft.FSharp.Core.Operators.Checked.(-)"
+                ->
                 match clock now with
                 | Some getter when List.contains (start, getter) clocks ->
                     warnings.Add (
@@ -48,7 +51,7 @@ module TimeBasedDurationAnalyzer =
                             expr.Range
                             "Wall-clock time can jump. For elapsed time use Stopwatch.GetTimestamp and Stopwatch.GetElapsedTime."
                     )
-                | _ -> ()
+                | _ -> walk clocks now
             | _ -> expr.ImmediateSubExpressions |> Seq.iter (walk clocks)
 
         Typed.walkBodies (fun _ _ -> walk []) tree
