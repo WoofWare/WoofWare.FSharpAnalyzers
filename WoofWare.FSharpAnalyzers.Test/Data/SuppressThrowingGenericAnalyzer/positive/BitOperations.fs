@@ -20,3 +20,7 @@ let guarded b c (t : Task<int>) =
         t.ConfigureAwait O.SuppressThrowing
     else
         t.ConfigureAwait false
+
+let unconditional b c (t : Task<int>) =
+    let extra = if b && (b = c) then O.ForceYielding else O.None
+    t.ConfigureAwait (O.SuppressThrowing ||| extra)

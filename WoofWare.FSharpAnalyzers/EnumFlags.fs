@@ -385,27 +385,37 @@ module EnumFlags =
             atoms.NoteOpaqueReads (valueReads expr)
             BoolFormula.Atom (atoms.FreshOpaque ())
 
+    // Extra value substitutions may expose guards with unmodelled dependencies.
+    // They are safe when proving a bit for every valuation, but cannot establish
+    // that a particular valuation is reachable.
+    type private Analysis =
+        | ReachablePaths
+        | AllValues of remaining : int ref
+
     let rec private toBitTree
-        (budget : int ref)
+        analysis
         (mask : int64)
         (env : Env)
         (atoms : AtomAllocator)
         (expr : FSharpExpr)
         : BitTree
         =
-        match expr with
-        | Value v when budget.Value > 0 ->
+        let bit = toBitTree analysis mask env atoms
+
+        match analysis, expr with
+        | AllValues budget, Value v when budget.Value > 0 ->
             // A shared budget bounds expansion even when each binding
             // uses the previous value twice. Exhaustion leaves an unknown bit.
             match envTryFind v env with
             | Some rhs ->
                 budget.Value <- budget.Value - 1
-                toBitTree budget mask env atoms rhs
+                bit rhs
             | None -> BitTree.Leaf FlagFacts.unknown
-        | Let ((v, rhs, _), body) when not v.IsMutable -> toBitTree budget mask ((v, rhs) :: env) atoms body
-        | Call (None, op, _, _, [ arg ]) when isCoreOperator "op_LogicalNot" op ->
-            BitTree.Op (BitOp.Xor, BitTree.Leaf FlagFacts.alwaysSet, toBitTree budget mask env atoms arg)
-        | Const (value, _) ->
+        | AllValues _, Let ((v, rhs, _), body) when not v.IsMutable ->
+            toBitTree analysis mask ((v, rhs) :: env) atoms body
+        | AllValues _, Call (None, op, _, _, [ arg ]) when isCoreOperator "op_LogicalNot" op ->
+            BitTree.Op (BitOp.Xor, BitTree.Leaf FlagFacts.alwaysSet, bit arg)
+        | _, Const (value, _) ->
             match value with
             | null -> BitTree.Leaf FlagFacts.unknown
             | value ->
@@ -416,22 +426,18 @@ module EnumFlags =
                         BitTree.Leaf FlagFacts.neverSet
                  with _ ->
                      BitTree.Leaf FlagFacts.unknown)
-        | IfThenElse (cond, thenBranch, elseBranch) ->
-            BitTree.Cond (
-                toFormula env atoms cond,
-                toBitTree budget mask env atoms thenBranch,
-                toBitTree budget mask env atoms elseBranch
-            )
-        | Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_BitwiseOr" mfv ->
-            BitTree.Op (BitOp.Or, toBitTree budget mask env atoms lhs, toBitTree budget mask env atoms rhs)
-        | Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_BitwiseAnd" mfv ->
-            BitTree.Op (BitOp.And, toBitTree budget mask env atoms lhs, toBitTree budget mask env atoms rhs)
-        | Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_ExclusiveOr" mfv ->
-            BitTree.Op (BitOp.Xor, toBitTree budget mask env atoms lhs, toBitTree budget mask env atoms rhs)
+        | _, IfThenElse (cond, thenBranch, elseBranch) ->
+            BitTree.Cond (toFormula env atoms cond, bit thenBranch, bit elseBranch)
+        | _, Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_BitwiseOr" mfv ->
+            BitTree.Op (BitOp.Or, bit lhs, bit rhs)
+        | _, Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_BitwiseAnd" mfv ->
+            BitTree.Op (BitOp.And, bit lhs, bit rhs)
+        | _, Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_ExclusiveOr" mfv ->
+            BitTree.Op (BitOp.Xor, bit lhs, bit rhs)
         // The default of an enum is the zero value (`None`): no flag. This covers both the
         // typed-tree default-value node and `Unchecked.defaultof`.
-        | DefaultValue _ -> BitTree.Leaf FlagFacts.neverSet
-        | Call (None, mfv, _, _, _) when isUncheckedDefaultOf mfv -> BitTree.Leaf FlagFacts.neverSet
+        | _, DefaultValue _ -> BitTree.Leaf FlagFacts.neverSet
+        | _, Call (None, mfv, _, _, _) when isUncheckedDefaultOf mfv -> BitTree.Leaf FlagFacts.neverSet
         | _ -> BitTree.Leaf FlagFacts.unknown
 
     /// Conservatively evaluate what we know about the selected bit of the
@@ -444,7 +450,6 @@ module EnumFlags =
     /// options expression, so a variable read as an enclosing guard is identified with the same read
     /// inside the options.
     let private flagFacts
-        substitutionLimit
         mask
         (env : Env)
         (constrainedVars : FSharpMemberOrFunctionOrValue list)
@@ -454,7 +459,7 @@ module EnumFlags =
         =
         let atoms = AtomAllocator ()
         let condFormulas = pathConds |> List.map (fun (e, b) -> toFormula env atoms e, b)
-        let tree = toBitTree (ref substitutionLimit) mask env atoms expr
+        let tree = toBitTree ReachablePaths mask env atoms expr
 
         if atoms.OpaqueDependsOnFree then
             // An opaque guard is a function of a free variable; the two are not independent, so
@@ -482,7 +487,7 @@ module EnumFlags =
         (pathConds : (FSharpExpr * bool) list)
         (expr : FSharpExpr)
         =
-        inspect env (flagFacts 0 mask env constrainedVars pathConds) expr
+        inspect env (flagFacts mask env constrainedVars pathConds) expr
 
         match expr with
         | IfThenElse (cond, thenExpr, elseExpr) ->
@@ -537,7 +542,11 @@ module EnumFlags =
             mask
             (fun env _ ->
                 let alwaysSet expr =
-                    flagFacts 64 mask env [] [] expr |> FlagFacts.isAlwaysSet
+                    // Quantify over every guard independently. Impossible combinations
+                    // can only prevent us from proving the bit.
+                    toBitTree (AllValues (ref 64)) mask env (AtomAllocator ()) expr
+                    |> BitTree.flagFactsUnder (fun _ -> false) []
+                    |> FlagFacts.isAlwaysSet
 
                 inspect alwaysSet
             )
