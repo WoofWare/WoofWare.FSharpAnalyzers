@@ -64,7 +64,7 @@ This analyzer mirrors the C# analyzer [CA2261](https://learn.microsoft.com/en-us
 
 ### Limitations
 
-The rule warns only when the bit is set for every modelled value of the argument. It evaluates the flag bit through standard bitwise operators, conditions and immutable locals. It stops substituting after 64 local references per call and skips cases where the bit cannot be established.
+The rule warns only when the bit is set for every modelled value of the argument. It evaluates the flag bit through standard bitwise operators, conditions and immutable locals. It expands at most 64 references to local flag values per call. Boolean guards are analysed separately and do not count towards that limit. If the analyser cannot establish the bit, it stays silent.
 
 ## ReferenceEqualsAnalyzer
 
