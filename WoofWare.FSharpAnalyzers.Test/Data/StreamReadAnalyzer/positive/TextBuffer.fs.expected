@@ -1,0 +1,2 @@
+WOOF-STREAM-READ | Warning | (6,4--6,30) | Call to 'Read' without checking the return value. 'Read' may return fewer characters than requested. Always check the return value to ensure all data was read.
+WOOF-STREAM-READ | Warning | (9,17--9,48) | Call to 'ReadAsync' without checking the return value. 'ReadAsync' may return fewer characters than requested. Always check the return value to ensure all data was read.
