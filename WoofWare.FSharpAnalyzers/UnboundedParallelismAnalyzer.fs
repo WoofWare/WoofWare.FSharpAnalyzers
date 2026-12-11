@@ -16,6 +16,14 @@ module UnboundedParallelismAnalyzer =
     let ShortDescription =
         "Highlight implicit parallelism in Async.Parallel and mapped WhenAll"
 
+    // Only consider an input whose size is opaque here. In particular, leave
+    // literals, truncation, and custom producers alone.
+    let rec private variable =
+        function
+        | Coerce (_, x) -> variable x
+        | Value v -> not v.IsCompilerGenerated
+        | _ -> false
+
     let private analyze =
         Typed.collect (fun expr ->
             let warn () =
@@ -24,23 +32,24 @@ module UnboundedParallelismAnalyzer =
                         Name
                         Code
                         expr.Range
-                        "No concurrency bound is visible here. Check the input size or use bounded workers."
+                        "Check the concurrency limit for this input. Consider bounded workers."
                 )
 
             match expr with
-            | Call (None, f, _, _, [ Call (None, map, _, _, [ _ ; _ ]) ]) when
+            | Typed.Invocation (f, [ Typed.Invocation (map, [ _ ; xs ]) ]) when
                 f.FullName = "System.Threading.Tasks.Task.WhenAll"
                 && map.FullName = "Microsoft.FSharp.Collections.Seq.map"
+                && variable xs
                 ->
                 warn ()
-            | Call (None, f, _, _, args) when
+            | Typed.Invocation (f, args) when
                 f.FullName = "Microsoft.FSharp.Control.Parallel"
                 && (f.ApparentEnclosingEntity |> Option.bind _.TryFullName) =
                     Some "Microsoft.FSharp.Control.FSharpAsync"
                 ->
                 match args with
-                | [ _ ] -> warn ()
-                | [ _ ; NewUnionCase (_, c, []) ] when c.Name = "None" -> warn ()
+                | [ xs ] when variable xs -> warn ()
+                | [ xs ; NewUnionCase (_, c, []) ] when c.Name = "None" && variable xs -> warn ()
                 | _ -> None
             | _ -> None
         )

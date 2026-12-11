@@ -1,2 +1,4 @@
-WOOF-PARALLELISM | Warning | (5,40--5,71) | No concurrency bound is visible here. Check the input size or use bounded workers.
-WOOF-PARALLELISM | Warning | (6,43--6,62) | No concurrency bound is visible here. Check the input size or use bounded workers.
+WOOF-PARALLELISM | Warning | (5,40--5,71) | Check the concurrency limit for this input. Consider bounded workers.
+WOOF-PARALLELISM | Warning | (6,43--6,62) | Check the concurrency limit for this input. Consider bounded workers.
+WOOF-PARALLELISM | Warning | (8,42--8,77) | Check the concurrency limit for this input. Consider bounded workers.
+WOOF-PARALLELISM | Warning | (9,46--9,80) | Check the concurrency limit for this input. Consider bounded workers.

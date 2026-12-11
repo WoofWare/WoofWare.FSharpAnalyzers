@@ -124,7 +124,7 @@ The analyzer flags these specific patterns where the return value is discarded:
 
 ## UnboundedParallelismAnalyzer
 
-Prompts a concurrency review for `Async.Parallel` with no limit and `Task.WhenAll (Seq.map start xs)`. Input size or the worker itself may already impose a bound. The rule only checks whether one is visible at this call site.
+Prompts a concurrency review for `Async.Parallel jobs` with no explicit limit and `Task.WhenAll (Seq.map start xs)` over a variable. The variable may already have a size bound. Skips literals and arbitrary producer expressions.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-PARALLELISM`.
 
