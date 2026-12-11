@@ -14,6 +14,25 @@ module internal Typed =
         else
             None
 
+    /// A direct invocation or a pipeline applying the last parameter.
+    /// Match the actual parameter symbol, never just the lambda's method name.
+    let private applied input =
+        function
+        | Lambda (v, Call (_, f, _, _, args)) ->
+            match List.rev args with
+            | Value x :: rest when x = v -> Some (f, List.rev (input :: rest))
+            | _ -> None
+        | _ -> None
+
+    let (|Invocation|_|) =
+        function
+        | Call (None, pipe, _, _, [ input ; fn ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)" ->
+            applied input fn
+        | Call (None, pipe, _, _, [ fn ; input ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(<|)" ->
+            applied input fn
+        | Call (_, f, _, _, args) -> Some (f, args)
+        | _ -> None
+
     let warning name code range message : Message =
         {
             Type = name + "Analyzer"
@@ -53,6 +72,13 @@ module internal Discard =
         | Direct of FSharpExpr
         | Awaited of work : FSharpExpr * result : FSharpType
 
+    // Give the specialised diagnostic ownership of the discarded winner.
+    let (|Winner|_|) =
+        function
+        | Awaited ((Typed.Invocation (f, _) as work), _) when f.FullName = "System.Threading.Tasks.Task.WhenAny" ->
+            Some work
+        | _ -> None
+
     let private isIgnore (v : FSharpMemberOrFunctionOrValue) =
         v.FullName = "Microsoft.FSharp.Core.Operators.ignore"
 
@@ -65,15 +91,11 @@ module internal Discard =
            | _ -> false
 
 
-    let private (|Ignore|_|) =
-        function
-        | Lambda (x, Call (None, f, _, _, [ Value y ])) when x = y && isIgnore f -> Some ()
-        | _ -> None
-
     // Record references once, including captures in quotations. Decide whether
     // candidate bindings were used only after seeing the complete file.
     let collect choose tree =
         let refs = System.Collections.Generic.HashSet<FSharpMemberOrFunctionOrValue>()
+        let aliases = System.Collections.Generic.HashSet<FSharpMemberOrFunctionOrValue>()
         let pending = ResizeArray<FSharpMemberOrFunctionOrValue option * Message>()
 
         let consider symbol site =
@@ -83,18 +105,21 @@ module internal Discard =
             match expr with
             | Value v -> refs.Add v |> ignore
             | _ when quoted -> ()
-            | Call (None, f, _, _, [ arg ]) when isIgnore f && expr.Range <> arg.Range -> consider None (Direct arg)
-            | Call (None, pipe, _, _, [ arg ; Ignore ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)" ->
-                consider None (Direct arg)
-            | Call (None, pipe, _, _, [ Ignore ; arg ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(<|)" ->
-                consider None (Direct arg)
-            | Let ((v, arg, _), _) when not v.IsMutable -> consider (Some v) (Direct arg)
+            | Typed.Invocation (f, [ arg ]) when isIgnore f && expr.Range <> arg.Range -> consider None (Direct arg)
+            | Let ((v, arg, _), _) when not v.IsMutable && not (aliases.Contains v) ->
+                match arg with
+                | TypeLambda (_, value) -> consider (Some v) (Direct value)
+                | _ -> consider (Some v) (Direct arg)
+            // Base constructor calls initialise the current object.
+            | Sequential (NewObject _, _) -> ()
+            | Sequential (Call (_, ctor, _, _, _), _) when ctor.IsConstructor -> ()
             | Sequential (arg, _) -> consider None (Direct arg)
             | Call (_, bind, _, _, [ work ; Lambda (v, body) ]) when isBind bind ->
                 // A named let! may bind the compiler's parameter to the source name.
                 let result =
                     match body with
                     | Let ((alias, Value source, _), _) when v.IsCompilerGenerated && v = source && not alias.IsMutable ->
+                        aliases.Add alias |> ignore
                         alias
                     | _ -> v
 
