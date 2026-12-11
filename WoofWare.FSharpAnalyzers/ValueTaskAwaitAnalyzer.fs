@@ -140,18 +140,14 @@ module ValueTaskAwaitAnalyzer =
 
                 prefix
             | Let ((v, rhs, _), body) -> walk (bind v) (next uses rhs) body
-            // A task starts at construction. A deferred callback gets a new scope.
-            | Application (Lambda (builder, body), _, _) when
-                builder.IsCompilerGenerated
-                && builder.FullType.HasTypeDefinition
-                && (
-                    match builder.FullType.TypeDefinition.TryFullName with
-                    | Some "Microsoft.FSharp.Control.TaskBuilder"
-                    | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" -> true
-                    | _ -> false
-                )
-                ->
-                next uses body
+            // Immediate application (including the generated task builder wrapper)
+            // evaluates its argument and body in this execution.
+            | Application (Lambda (v, body), _, [ arg ]) -> walk (bind v) (next uses arg) body
+            | ObjectExpr (_, baseCall, members, interfaces) ->
+                for m in members @ List.collect snd interfaces do
+                    walk None Uses.Empty m.Body |> ignore
+
+                next uses baseCall
             | Lambda (_, body) ->
                 walk None Uses.Empty body |> ignore
                 uses
@@ -162,15 +158,21 @@ module ValueTaskAwaitAnalyzer =
                 |> Option.bind _.TryFullName
                 |> Option.exists builderMatches
                 ->
-                let looping = f.DisplayName = "For" || f.DisplayName = "While"
+                // Only control-flow arguments share the caller's history.
+                // A function returned as data has its own execution scope.
+                match f.DisplayName, args with
+                | "While", [ guard ; body ] ->
+                    let iteration state =
+                        function
+                        | Lambda (v, e) -> walk (Some [ v ]) state e
+                        | e -> walk (Some []) state e
 
-                (uses, args)
-                ||> List.fold (fun state arg ->
-                    match arg with
-                    | Lambda (v, body) -> walk (if looping then Some [ v ] else bind v) state body
-                    | _ when f.DisplayName = "While" -> walk (Some []) state arg
-                    | _ -> next state arg
-                )
+                    iteration (iteration uses guard) body
+                | "For", [ items ; Lambda (v, body) ] -> walk (Some [ v ]) (next uses items) body
+                | "Delay", [ Lambda (v, body) ] -> walk (bind v) uses body
+                | ("Bind" | "BindReturn" | "Using" | "TryFinally" | "TryWith"), [ input ; Lambda (v, body) ] ->
+                    walk (bind v) (next uses input) body
+                | _ -> (uses, expr.ImmediateSubExpressions) ||> List.fold next
             | _ -> (uses, expr.ImmediateSubExpressions) ||> List.fold next
 
         let rec declaration =

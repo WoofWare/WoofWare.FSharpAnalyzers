@@ -23,3 +23,17 @@ let fresh (items : ValueTask<int> option list) =
                 ()
             | None -> ()
     }
+
+let closure (v : ValueTask<int>) =
+    task {
+        let! _ = task { return fun () -> v.AsTask () }
+        return! v
+    }
+
+let methods (v : ValueTask<int>) =
+    let _ =
+        { new System.IDisposable with
+            member _.Dispose () = v.AsTask () |> ignore
+        }
+
+    v.AsTask ()

@@ -21,6 +21,14 @@ module ValueTaskTests =
                                 yield $"if cond then return! {a} else return! {b}", false
                                 yield $"let! _ = {a} in if cond then return! {b} else return 0", name = "v"
                                 yield $"let! _ = {a} in return! task {{ return! {b} }}", name = "v"
+                                yield $"let! _ = {a} in return! (fun () -> task {{ return! {b} }}) ()", name = "v"
+
+                                yield
+                                    $"let! _ = task {{ return fun () -> task {{ return! {a} }} }} in return! {b}", false
+
+                                yield
+                                    $"let _ = {{ new System.IDisposable with member _.Dispose() = task {{ return! {a} }} |> ignore }} in return! {b}",
+                                    false
                 ]
 
             let lines =
@@ -36,7 +44,7 @@ module ValueTaskTests =
             let! messages = ValueTaskAwaitAnalyzer.cliAnalyzer ctx
             let actual = messages |> List.countBy _.Range.StartLine |> Map.ofList
             let expected = cases |> List.filter snd |> List.length
-            Assert.That (expected, Is.EqualTo 27)
+            Assert.That (expected, Is.EqualTo 36)
 
             for i, (body, warn) in List.indexed cases do
                 let count = Map.tryFind (i + 3) actual |> Option.defaultValue 0
