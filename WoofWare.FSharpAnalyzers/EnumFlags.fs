@@ -402,6 +402,9 @@ module EnumFlags =
                 budget.Value <- budget.Value - 1
                 toBitTree budget mask env atoms rhs
             | None -> BitTree.Leaf FlagFacts.unknown
+        | Let ((v, rhs, _), body) when not v.IsMutable -> toBitTree budget mask ((v, rhs) :: env) atoms body
+        | Call (None, op, _, _, [ arg ]) when isCoreOperator "op_LogicalNot" op ->
+            BitTree.Op (BitOp.Xor, BitTree.Leaf FlagFacts.alwaysSet, toBitTree budget mask env atoms arg)
         | Const (value, _) ->
             match value with
             | null -> BitTree.Leaf FlagFacts.unknown
@@ -479,7 +482,7 @@ module EnumFlags =
         (pathConds : (FSharpExpr * bool) list)
         (expr : FSharpExpr)
         =
-        inspect (fun limit -> flagFacts limit mask env constrainedVars pathConds) expr
+        inspect env (flagFacts 0 mask env constrainedVars pathConds) expr
 
         match expr with
         | IfThenElse (cond, thenExpr, elseExpr) ->
@@ -519,10 +522,22 @@ module EnumFlags =
         | FSharpImplementationFileDeclaration.InitAction expr -> walkExpr mask inspect [] [] [] expr
 
 
-    let walkWithBindings mask inspect (tree : FSharpImplementationFileContents) =
+    let private traverse mask inspect (tree : FSharpImplementationFileContents) =
         for decl in tree.Declarations do
             walkDeclaration mask inspect decl
 
-    /// Retain the original TCS rule's treatment of let-bound options as opaque.
     let walk mask inspect =
-        walkWithBindings mask (fun facts -> inspect (facts 0))
+        traverse mask (fun _ facts -> inspect facts)
+
+    /// Substituting options can expose dependencies hidden by an opaque guard
+    /// or a pattern match. Require the bit for every possible input to the
+    /// value expression. No claim about the reachability of a branch is needed.
+    let walkAlwaysSet mask inspect =
+        traverse
+            mask
+            (fun env _ ->
+                let alwaysSet expr =
+                    flagFacts 64 mask env [] [] expr |> FlagFacts.isAlwaysSet
+
+                inspect alwaysSet
+            )

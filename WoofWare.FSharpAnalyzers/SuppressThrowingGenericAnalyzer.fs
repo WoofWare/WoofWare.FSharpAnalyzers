@@ -15,9 +15,9 @@ module SuppressThrowingGenericAnalyzer =
         let violations = ResizeArray<range>()
         let mask = int64 System.Threading.Tasks.ConfigureAwaitOptions.SuppressThrowing
 
-        EnumFlags.walkWithBindings
+        EnumFlags.walkAlwaysSet
             mask
-            (fun facts expr ->
+            (fun alwaysSet expr ->
                 match expr with
                 | Call (Some _, f, _, _, [ options ]) when
                     f.CompiledName = "ConfigureAwait"
@@ -25,7 +25,7 @@ module SuppressThrowingGenericAnalyzer =
                     && options.Type.ErasedType.HasTypeDefinition
                     && options.Type.ErasedType.TypeDefinition.TryFullName =
                         Some "System.Threading.Tasks.ConfigureAwaitOptions"
-                    && (facts 64 options).SomePathHas = Ternary.Yes
+                    && alwaysSet options
                     ->
                     violations.Add expr.Range
                 | _ -> ()
