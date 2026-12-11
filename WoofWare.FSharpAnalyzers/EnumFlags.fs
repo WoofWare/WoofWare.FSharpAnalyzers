@@ -349,8 +349,7 @@ module EnumFlags =
 
     /// The right-hand sides of immutable local `let` bindings in scope, innermost first. When a guard
     /// reads such a value we substitute its definition rather than treating it as a free variable, so
-    /// `let b = true` followed by `if b then ...` knows the branch. Used only for boolean guards
-    /// (`toFormula`); the *value* of an options-typed binding is still treated opaquely.
+    /// `let b = true` followed by `if b then ...` knows the branch. Option values can also be substituted within a budget.
     type private Env = (FSharpMemberOrFunctionOrValue * FSharpExpr) list
 
     let private envTryFind (v : FSharpMemberOrFunctionOrValue) (env : Env) : FSharpExpr option =
@@ -386,8 +385,23 @@ module EnumFlags =
             atoms.NoteOpaqueReads (valueReads expr)
             BoolFormula.Atom (atoms.FreshOpaque ())
 
-    let rec private toBitTree (mask : int64) (env : Env) (atoms : AtomAllocator) (expr : FSharpExpr) : BitTree =
+    let rec private toBitTree
+        (budget : int ref)
+        (mask : int64)
+        (env : Env)
+        (atoms : AtomAllocator)
+        (expr : FSharpExpr)
+        : BitTree
+        =
         match expr with
+        | Value v when budget.Value > 0 ->
+            // A shared budget bounds expansion even when each binding
+            // uses the previous value twice. Exhaustion leaves an unknown bit.
+            match envTryFind v env with
+            | Some rhs ->
+                budget.Value <- budget.Value - 1
+                toBitTree budget mask env atoms rhs
+            | None -> BitTree.Leaf FlagFacts.unknown
         | Const (value, _) ->
             match value with
             | null -> BitTree.Leaf FlagFacts.unknown
@@ -402,15 +416,15 @@ module EnumFlags =
         | IfThenElse (cond, thenBranch, elseBranch) ->
             BitTree.Cond (
                 toFormula env atoms cond,
-                toBitTree mask env atoms thenBranch,
-                toBitTree mask env atoms elseBranch
+                toBitTree budget mask env atoms thenBranch,
+                toBitTree budget mask env atoms elseBranch
             )
         | Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_BitwiseOr" mfv ->
-            BitTree.Op (BitOp.Or, toBitTree mask env atoms lhs, toBitTree mask env atoms rhs)
+            BitTree.Op (BitOp.Or, toBitTree budget mask env atoms lhs, toBitTree budget mask env atoms rhs)
         | Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_BitwiseAnd" mfv ->
-            BitTree.Op (BitOp.And, toBitTree mask env atoms lhs, toBitTree mask env atoms rhs)
+            BitTree.Op (BitOp.And, toBitTree budget mask env atoms lhs, toBitTree budget mask env atoms rhs)
         | Call (None, mfv, _, _, [ lhs ; rhs ]) when isCoreOperator "op_ExclusiveOr" mfv ->
-            BitTree.Op (BitOp.Xor, toBitTree mask env atoms lhs, toBitTree mask env atoms rhs)
+            BitTree.Op (BitOp.Xor, toBitTree budget mask env atoms lhs, toBitTree budget mask env atoms rhs)
         // The default of an enum is the zero value (`None`): no flag. This covers both the
         // typed-tree default-value node and `Unchecked.defaultof`.
         | DefaultValue _ -> BitTree.Leaf FlagFacts.neverSet
@@ -427,6 +441,7 @@ module EnumFlags =
     /// options expression, so a variable read as an enclosing guard is identified with the same read
     /// inside the options.
     let private flagFacts
+        substitutionLimit
         mask
         (env : Env)
         (constrainedVars : FSharpMemberOrFunctionOrValue list)
@@ -436,7 +451,7 @@ module EnumFlags =
         =
         let atoms = AtomAllocator ()
         let condFormulas = pathConds |> List.map (fun (e, b) -> toFormula env atoms e, b)
-        let tree = toBitTree mask env atoms expr
+        let tree = toBitTree (ref substitutionLimit) mask env atoms expr
 
         if atoms.OpaqueDependsOnFree then
             // An opaque guard is a function of a free variable; the two are not independent, so
@@ -464,7 +479,7 @@ module EnumFlags =
         (pathConds : (FSharpExpr * bool) list)
         (expr : FSharpExpr)
         =
-        inspect (flagFacts mask env constrainedVars pathConds) expr
+        inspect (fun limit -> flagFacts limit mask env constrainedVars pathConds) expr
 
         match expr with
         | IfThenElse (cond, thenExpr, elseExpr) ->
@@ -504,6 +519,10 @@ module EnumFlags =
         | FSharpImplementationFileDeclaration.InitAction expr -> walkExpr mask inspect [] [] [] expr
 
 
-    let walk mask inspect (tree : FSharpImplementationFileContents) =
+    let walkWithBindings mask inspect (tree : FSharpImplementationFileContents) =
         for decl in tree.Declarations do
             walkDeclaration mask inspect decl
+
+    /// Retain the original TCS rule's treatment of let-bound options as opaque.
+    let walk mask inspect =
+        walkWithBindings mask (fun facts -> inspect (facts 0))

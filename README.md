@@ -64,7 +64,7 @@ This analyzer mirrors the C# analyzer [CA2261](https://learn.microsoft.com/en-us
 
 ### Limitations
 
-We don't try hard to follow e.g. options defined through a `let`-binding, so false negatives are possible.
+The rule evaluates the flag bit through standard bitwise operators, conditions and immutable locals. It stops substituting after 64 local references per call and skips cases where the bit cannot be established.
 
 ## ReferenceEqualsAnalyzer
 
