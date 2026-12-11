@@ -2,7 +2,6 @@ namespace WoofWare.FSharpAnalyzers
 
 open System.Collections.Generic
 open FSharp.Analyzers.SDK
-open FSharp.Analyzers.SDK.TASTCollecting
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Symbols.FSharpExprPatterns
@@ -66,184 +65,117 @@ module ValueTaskAwaitAnalyzer =
             |> Option.bind (fun ent -> ent.TryFullName)
             |> Option.exists builderMatches)
 
-    /// Try to extract the value being awaited from a Bind call
-    /// Bind calls have args: [awaitedValue; continuation]
-    let tryGetAwaitedValue (args : FSharpExpr list) =
-        match args with
-        | awaitedExpr :: _ -> Some awaitedExpr
-        | _ -> None
-
-    /// Try to get the FSharpMemberOrFunctionOrValue from an expression that represents a value reference
-    let rec tryGetValueFromExpr (expr : FSharpExpr) : FSharpMemberOrFunctionOrValue option =
-        match expr with
-        | Value v -> Some v
-        // Handle coerced expressions (e.g., upcast/downcast)
-        | Coerce (_, innerExpr) -> tryGetValueFromExpr innerExpr
-        | _ -> None
-
-    type AwaitInfo =
+    type private Use =
         {
             Range : range
-            Line : int
-            IsInLoop : bool
+            InLoop : bool
+            Conversion : bool
         }
 
-    /// Check if an expression evaluates to a ValueTask by examining its type
-    let rec isValueTaskExpr (expr : FSharpExpr) : bool =
-        match expr with
-        | Value v -> isValueTaskType v.FullType
-        | Coerce (_, innerExpr) -> isValueTaskExpr innerExpr
-        | _ ->
-            // For other expressions, check the expression's type directly
-            isValueTaskType expr.Type
+    let private (|Local|_|) =
+        function
+        | Value v when not v.IsMutable && isValueTaskType v.FullType -> Some v
+        | _ -> None
 
-    /// Recursively walk an expression to find all ValueTask bindings
-    let rec findValueTaskBindings (bindings : Dictionary<FSharpMemberOrFunctionOrValue, unit>) (expr : FSharpExpr) =
-        match expr with
-        | Let ((bindingVar, valueExpr, _), bodyExpr) ->
-            // Check if this binding is a ValueTask
-            if isValueTaskType bindingVar.FullType then
-                bindings.[bindingVar] <- ()
+    let private awaited =
+        function
+        | Local v -> Some v
+        | Call (Some (Local v), f, _, _, _) when f.CompiledName = "ConfigureAwait" -> Some v
+        | _ -> None
 
-            // Walk both the value and the body
-            findValueTaskBindings bindings valueExpr
-            findValueTaskBindings bindings bodyExpr
-        | _ ->
-            // Recursively walk all sub-expressions
-            expr.ImmediateSubExpressions |> Seq.iter (findValueTaskBindings bindings)
+    // AsTask consumes the original even when the resulting Task is never
+    // awaited. ConfigureAwait merely wraps it until a bind consumes it.
+    let private consumption =
+        function
+        | Call (Some (Local v), f, _, _, []) when f.CompiledName = "AsTask" -> Some (v, true)
+        | Call (_, f, _, _, work :: _) when isBindOrReturnFrom f -> awaited work |> Option.map (fun v -> v, false)
+        | _ -> None
 
-    /// Check if this is a For or While call on a computation builder
-    let isLoopCall (mfv : FSharpMemberOrFunctionOrValue) =
-        (mfv.DisplayName = "For" || mfv.DisplayName = "While")
-        && (mfv.ApparentEnclosingEntity
-            |> Option.bind (fun ent -> ent.TryFullName)
-            |> Option.exists builderMatches)
-
-    /// Recursively search for Bind calls of tracked ValueTasks within an expression
-    let rec findBindsInExpr
-        (awaitInfo : Dictionary<FSharpMemberOrFunctionOrValue, ResizeArray<AwaitInfo>>)
-        (processedInLoop : HashSet<range>)
-        (inLoop : bool)
-        (loopBodyBindings : Dictionary<FSharpMemberOrFunctionOrValue, unit> option)
-        (expr : FSharpExpr)
-        =
-        match expr with
-        | Call (objOpt, mfv, typeArgs1, typeArgs2, args) ->
-            // Check if this is a loop call
-            let isLoop = isLoopCall mfv
-
-            // Check if this is a Bind/ReturnFrom inside a loop
-            if inLoop && isBindOrReturnFrom mfv then
-                match tryGetAwaitedValue args with
-                | Some awaitedExpr when isValueTaskExpr awaitedExpr ->
-                    match tryGetValueFromExpr awaitedExpr with
-                    | Some v ->
-                        // Check if this ValueTask is defined inside the current loop body
-                        let definedInLoop =
-                            loopBodyBindings
-                            |> Option.map (fun bindings -> bindings.ContainsKey v)
-                            |> Option.defaultValue false
-
-                        // Only flag if the ValueTask is defined outside the loop
-                        if not definedInLoop then
-                            let info =
-                                {
-                                    Range = expr.Range
-                                    Line = expr.Range.StartLine
-                                    IsInLoop = true
-                                }
-
-                            if not (awaitInfo.ContainsKey v) then
-                                awaitInfo.[v] <- ResizeArray<AwaitInfo>()
-
-                            // Add once with IsInLoop flag to indicate it's in a loop
-                            awaitInfo.[v].Add info
-                            // Track that we've processed this Bind in a loop
-                            processedInLoop.Add expr.Range |> ignore
-                    | None -> ()
-                | _ -> ()
-
-            // If entering a loop, collect bindings within the loop body
-            let newLoopBodyBindings =
-                if isLoop then
-                    let loopBindings = Dictionary<FSharpMemberOrFunctionOrValue, unit>()
-                    args |> List.iter (findValueTaskBindings loopBindings)
-                    Some loopBindings
-                else
-                    loopBodyBindings
-
-            // Recursively search in arguments, marking if we're entering a loop
-            args
-            |> List.iter (findBindsInExpr awaitInfo processedInLoop (inLoop || isLoop) newLoopBodyBindings)
-
-            objOpt
-            |> Option.iter (findBindsInExpr awaitInfo processedInLoop inLoop loopBodyBindings)
-        | _ ->
-            // Recursively search all sub-expressions
-            expr.ImmediateSubExpressions
-            |> Seq.iter (findBindsInExpr awaitInfo processedInLoop inLoop loopBodyBindings)
-
-    type Walker
-        (awaitInfo : Dictionary<FSharpMemberOrFunctionOrValue, ResizeArray<AwaitInfo>>, processedInLoop : HashSet<range>)
-        =
-        inherit TypedTreeCollectorBase ()
-
-        override this.WalkCall
-            (objOpt : FSharpExpr option)
-            (mfv : FSharpMemberOrFunctionOrValue)
-            _
-            _
-            (args : FSharpExpr list)
-            (m : range)
-            =
-            // Check if this is a Bind/ReturnFrom (which represents let!/do!)
-            if isBindOrReturnFrom mfv then
-                // Skip if we already processed this in a loop
-                if not (processedInLoop.Contains m) then
-                    match tryGetAwaitedValue args with
-                    | Some awaitedExpr when isValueTaskExpr awaitedExpr ->
-                        // Try to get the value being awaited
-                        match tryGetValueFromExpr awaitedExpr with
-                        | Some v ->
-                            // This is an await of a ValueTask
-                            let info =
-                                {
-                                    Range = m
-                                    Line = m.StartLine
-                                    IsInLoop = false
-                                }
-
-                            if not (awaitInfo.ContainsKey v) then
-                                awaitInfo.[v] <- ResizeArray<AwaitInfo>()
-
-                            awaitInfo.[v].Add info
-                        | None -> ()
-                    | _ -> ()
-            // Check if this is a For/While loop - search for Binds inside
-            elif isLoopCall mfv then
-                // Collect ValueTask bindings within the loop body
-                let loopBindings = Dictionary<FSharpMemberOrFunctionOrValue, unit>()
-                args |> List.iter (findValueTaskBindings loopBindings)
-
-                args
-                |> List.iter (findBindsInExpr awaitInfo processedInLoop true (Some loopBindings))
+    type private Uses = Dictionary<FSharpMemberOrFunctionOrValue, ResizeArray<Use>>
 
     let analyze (typedTree : FSharpImplementationFileContents) =
-        let awaitInfo = Dictionary<FSharpMemberOrFunctionOrValue, ResizeArray<AwaitInfo>>()
-        let processedInLoop = HashSet<range>()
+        let scopes = ResizeArray<Uses>()
 
-        // Find all awaits of ValueTasks
-        let walker = Walker (awaitInfo, processedInLoop)
-        walkTast walker typedTree
+        let scope () =
+            let uses = Uses ()
+            scopes.Add uses
+            uses
 
-        // Collect violations: ValueTasks awaited more than once
-        awaitInfo
+        // Keep alternatives and deferred user functions separate. This trades
+        // detection across a join for never adding the counts of sibling arms.
+        let rec walk (uses : Uses) loopLocals (expr : FSharpExpr) =
+            let nested = walk uses loopLocals
+            let separate body = walk (scope ()) loopLocals body
+
+            match consumption expr with
+            | Some (v, conversion) ->
+                let inLoop =
+                    loopLocals
+                    |> Option.exists (fun (locals : FSharpMemberOrFunctionOrValue list) -> not (List.contains v locals))
+
+                if not (uses.ContainsKey v) then
+                    uses.[v] <- ResizeArray ()
+
+                uses.[v].Add
+                    {
+                        Range = expr.Range
+                        InLoop = inLoop
+                        Conversion = conversion
+                    }
+            | None -> ()
+
+            match expr with
+            | Quote _ -> ()
+            | IfThenElse (cond, yes, no) ->
+                nested cond
+                separate yes
+                separate no
+            | DecisionTree (decision, targets) ->
+                nested decision
+
+                for _, body in targets do
+                    separate body
+            | Let ((v, rhs, _), body) ->
+                nested rhs
+
+                let locals =
+                    if isValueTaskType v.FullType then
+                        loopLocals |> Option.map (fun vs -> v :: vs)
+                    else
+                        loopLocals
+
+                walk uses locals body
+            | Lambda (_, body) -> walk (scope ()) None body
+            | Call (_, f, _, _, args) when
+                f.ApparentEnclosingEntity
+                |> Option.bind _.TryFullName
+                |> Option.exists builderMatches
+                ->
+                let loop = f.DisplayName = "For" || f.DisplayName = "While"
+
+                for arg in args do
+                    match arg with
+                    | Lambda (v, body) when loop -> walk uses (Some [ v ]) body
+                    | Lambda (_, body) -> nested body
+                    | _ -> nested arg
+            | _ -> expr.ImmediateSubExpressions |> Seq.iter nested
+
+        let rec declaration =
+            function
+            | FSharpImplementationFileDeclaration.Entity (_, decls) -> List.iter declaration decls
+            | FSharpImplementationFileDeclaration.MemberOrFunctionOrValue (_, _, body)
+            | FSharpImplementationFileDeclaration.InitAction body -> walk (scope ()) None body
+
+        List.iter declaration typedTree.Declarations
+
+        scopes
+        |> Seq.collect (fun uses -> uses :> seq<_>)
         |> Seq.choose (fun kvp ->
             let varName = kvp.Key.DisplayName
             let awaits = kvp.Value
 
             // Check if any await is in a loop
-            let hasLoopAwait = awaits |> Seq.exists (fun a -> a.IsInLoop)
+            let hasLoopAwait = awaits |> Seq.exists (fun a -> a.InLoop)
 
             // For loop awaits, we only have one entry but it represents multiple executions
             // For non-loop awaits, we need at least 2 entries
@@ -258,12 +190,14 @@ module ValueTaskAwaitAnalyzer =
                         awaits.[awaits.Count - 1].Range
 
                 let message =
-                    if hasLoopAwait then
+                    if awaits |> Seq.exists _.Conversion then
+                        $"ValueTask '{varName}' may be consumed multiple times. Convert it with AsTask once and reuse the resulting Task."
+                    elif hasLoopAwait then
                         // Get unique line numbers and sort them for loop case
                         let uniqueLines =
                             awaits
-                            |> Seq.filter (fun a -> a.IsInLoop)
-                            |> Seq.map (fun a -> a.Line)
+                            |> Seq.filter (fun a -> a.InLoop)
+                            |> Seq.map (fun a -> a.Range.StartLine)
                             |> Seq.distinct
                             |> Seq.sort
                             |> Seq.map string
@@ -271,8 +205,8 @@ module ValueTaskAwaitAnalyzer =
 
                         let lineCount =
                             awaits
-                            |> Seq.filter (fun a -> a.IsInLoop)
-                            |> Seq.map (fun a -> a.Line)
+                            |> Seq.filter (fun a -> a.InLoop)
+                            |> Seq.map (fun a -> a.Range.StartLine)
                             |> Seq.distinct
                             |> Seq.length
 
@@ -283,7 +217,7 @@ module ValueTaskAwaitAnalyzer =
                         + "Consider using Task instead or restructure to await only once."
                     else
                         // For non-loop case, only report the last await's line
-                        let lastLine = awaits.[awaits.Count - 1].Line
+                        let lastLine = awaits.[awaits.Count - 1].Range.StartLine
 
                         $"ValueTask '{varName}' is awaited multiple times at line {lastLine}. "
                         + "ValueTask should only be awaited once as subsequent awaits produce undefined behavior. "
@@ -308,7 +242,7 @@ module ValueTaskAwaitAnalyzer =
 
     [<Literal>]
     let ShortDescription =
-        "Detects when a ValueTask is awaited multiple times, which causes undefined behavior"
+        "Detects repeated consumption of ValueTask, including AsTask and configured awaits"
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =

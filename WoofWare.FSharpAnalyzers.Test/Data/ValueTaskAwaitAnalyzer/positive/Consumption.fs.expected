@@ -1,0 +1,2 @@
+WOOF-VALUETASK-AWAIT | Warning | (8,17--8,28) | ValueTask 'v' may be consumed multiple times. Convert it with AsTask once and reuse the resulting Task.
+WOOF-VALUETASK-AWAIT | Warning | (12,41--12,52) | ValueTask 'v' may be consumed multiple times. Convert it with AsTask once and reuse the resulting Task.

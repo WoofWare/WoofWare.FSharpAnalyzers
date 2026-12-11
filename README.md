@@ -116,6 +116,12 @@ The analyzer flags these specific patterns where the return value is discarded:
 3. **Assignment to underscore (synchronous)**: `let _ = stream.Read(...)`
 4. **Unused binding in computation expressions**: `let! _ = stream.ReadAsync(...)` or any `let!` binding of a `Stream.ReadAsync` call where the bound result is not used
 
+## ValueTaskAwaitAnalyzer
+
+Recognise `AsTask()` as a consumption, and `ConfigureAwait` when its result is awaited. A single conversion followed by multiple awaits of the resulting Task is fine. The rule tracks immutable symbols within a body and does not infer aliases.
+
+The rule keeps alternative branches separate and may miss uses across a join. Suppress with `fsharpanalyzer: ignore-line WOOF-VALUETASK-AWAIT`.
+
 ## TaskCompletionSourceAnalyzer
 
 Requires `TaskCompletionSource<T>` to be created with `TaskCreationOptions.RunContinuationsAsynchronously`.
