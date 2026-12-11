@@ -1,2 +1,4 @@
 WOOF-ASYNC-LOCK | Warning | (6,25--6,29) | lock releases the monitor when the callback returns. It cannot protect deferred work or continuations after suspension.
 WOOF-ASYNC-LOCK | Warning | (9,25--9,30) | lock releases the monitor when the callback returns. It cannot protect deferred work or continuations after suspension.
+WOOF-ASYNC-LOCK | Warning | (16,12--16,16) | lock releases the monitor when the callback returns. It cannot protect deferred work or continuations after suspension.
+WOOF-ASYNC-LOCK | Warning | (20,27--20,32) | lock releases the monitor when the callback returns. It cannot protect deferred work or continuations after suspension.

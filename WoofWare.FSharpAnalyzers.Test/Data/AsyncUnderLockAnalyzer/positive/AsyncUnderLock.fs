@@ -7,3 +7,14 @@ let make gate (send : unit -> Task) =
 
 let cold gate =
     lock gate (fun () -> async { return 1 })
+
+let wrapped gate (send : unit -> Task) =
+    lock
+        gate
+        (fun () ->
+            printfn "start"
+            task { do! send () } :> Task
+        )
+
+let piped gate =
+    lock gate <| fun () -> async { return 1 }

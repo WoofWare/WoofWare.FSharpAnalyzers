@@ -15,24 +15,31 @@ module AsyncUnderLockAnalyzer =
     [<Literal>]
     let ShortDescription = "Check asynchronous computations constructed under lock"
 
+    let rec private result =
+        function
+        | Coerce (_, inner)
+        | Let (_, inner)
+        | Sequential (_, inner) -> result inner
+        | body -> body
+
     let private analyze =
         Typed.collect (
             function
-            | Call (None, f, _, _, [ _ ; Lambda (_, (Application (Lambda (builder, _), _, [ _ ]) as body)) ]) when
-                builder.IsCompilerGenerated
-                && f.FullName = "Microsoft.FSharp.Core.Operators.lock"
-                ->
-                match Typed.typeName builder.FullType with
-                | Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
-                | Some "Microsoft.FSharp.Control.TaskBuilder"
-                | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" ->
-                    Some (
-                        Typed.warning
-                            Name
-                            Code
-                            body.Range
-                            "lock releases the monitor when the callback returns. It cannot protect deferred work or continuations after suspension."
-                    )
+            | Typed.Invocation (f, [ _ ; Lambda (_, body) ]) when f.FullName = "Microsoft.FSharp.Core.Operators.lock" ->
+                match result body with
+                | Application (Lambda (builder, _), _, [ _ ]) as work when builder.IsCompilerGenerated ->
+                    match Typed.typeName builder.FullType with
+                    | Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
+                    | Some "Microsoft.FSharp.Control.TaskBuilder"
+                    | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" ->
+                        Some (
+                            Typed.warning
+                                Name
+                                Code
+                                work.Range
+                                "lock releases the monitor when the callback returns. It cannot protect deferred work or continuations after suspension."
+                        )
+                    | _ -> None
                 | _ -> None
             | _ -> None
         )
