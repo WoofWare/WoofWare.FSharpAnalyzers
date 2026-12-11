@@ -27,6 +27,8 @@
   <ItemGroup>
     <Compile Include="Ternary.fs" />
     <Compile Include="BoolFormula.fs" />
+    <Compile Include="Typed.fs" />
+    <Compile Include="UncheckedSemaphoreWaitAnalyzer.fs" />
     <Compile Include="BlockingCallsAnalyzer.fs" />
     <Compile Include="EarlyReturnAnalyzer.fs" />
     <Compile Include="MissingCancellationTokenAnalyzer.fs" />

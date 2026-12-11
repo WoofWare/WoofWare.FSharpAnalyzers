@@ -1,0 +1,5 @@
+WOOF-SEMAPHORE-WAIT | Warning | (6,4--6,15) | Check whether Wait acquired the semaphore before proceeding. A timeout returns false.
+WOOF-SEMAPHORE-WAIT | Warning | (7,12--7,48) | Check whether Wait acquired the semaphore before proceeding. A timeout returns false.
+WOOF-SEMAPHORE-WAIT | Warning | (8,12--8,30) | Check whether Wait acquired the semaphore before proceeding. A timeout returns false.
+WOOF-SEMAPHORE-WAIT | Warning | (11,17--11,39) | Check whether WaitAsync acquired the semaphore before proceeding. A timeout returns false.
+WOOF-SEMAPHORE-WAIT | Warning | (12,17--12,52) | Check whether WaitAsync acquired the semaphore before proceeding. A timeout returns false.
