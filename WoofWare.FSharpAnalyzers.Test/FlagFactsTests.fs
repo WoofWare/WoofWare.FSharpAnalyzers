@@ -10,7 +10,7 @@ open WoofWare.FSharpAnalyzers
 [<TestFixture>]
 module FlagFactsTests =
 
-    /// An expression language over a single bit, mirroring TaskCompletionSourceAnalyzer.BitTree
+    /// An expression language over a single bit, mirroring EnumFlags.BitTree
     /// but retaining the identity of opaque leaves so we can evaluate concretely. Conditions are
     /// boolean formulas over two atoms shared across the whole expression, so tautological or
     /// contradictory conditions and correlated nested conditionals are all representable.
@@ -18,15 +18,15 @@ module FlagFactsTests =
         | TLit of bool
         | TOpaque of int
         | TCond of BoolFormula * TestExpr * TestExpr
-        | TOp of TaskCompletionSourceAnalyzer.BitOp * TestExpr * TestExpr
+        | TOp of EnumFlags.BitOp * TestExpr * TestExpr
 
-    let rec toBitTree (e : TestExpr) : TaskCompletionSourceAnalyzer.BitTree =
+    let rec toBitTree (e : TestExpr) : EnumFlags.BitTree =
         match e with
-        | TLit true -> TaskCompletionSourceAnalyzer.BitTree.Leaf TaskCompletionSourceAnalyzer.FlagFacts.alwaysSet
-        | TLit false -> TaskCompletionSourceAnalyzer.BitTree.Leaf TaskCompletionSourceAnalyzer.FlagFacts.neverSet
-        | TOpaque _ -> TaskCompletionSourceAnalyzer.BitTree.Leaf TaskCompletionSourceAnalyzer.FlagFacts.unknown
-        | TCond (c, t, f) -> TaskCompletionSourceAnalyzer.BitTree.Cond (c, toBitTree t, toBitTree f)
-        | TOp (op, a, b) -> TaskCompletionSourceAnalyzer.BitTree.Op (op, toBitTree a, toBitTree b)
+        | TLit true -> EnumFlags.BitTree.Leaf EnumFlags.FlagFacts.alwaysSet
+        | TLit false -> EnumFlags.BitTree.Leaf EnumFlags.FlagFacts.neverSet
+        | TOpaque _ -> EnumFlags.BitTree.Leaf EnumFlags.FlagFacts.unknown
+        | TCond (c, t, f) -> EnumFlags.BitTree.Cond (c, toBitTree t, toBitTree f)
+        | TOp (op, a, b) -> EnumFlags.BitTree.Op (op, toBitTree a, toBitTree b)
 
     /// Evaluate concretely. `condAtoms` is a valuation of the condition atoms (shared across every
     /// condition in the expression); `opaques` assigns a bit to each opaque leaf.
@@ -44,9 +44,9 @@ module FlagFactsTests =
             let b = concreteEval condAtoms opaques b
 
             match op with
-            | TaskCompletionSourceAnalyzer.BitOp.Or -> a || b
-            | TaskCompletionSourceAnalyzer.BitOp.And -> a && b
-            | TaskCompletionSourceAnalyzer.BitOp.Xor -> a <> b
+            | EnumFlags.BitOp.Or -> a || b
+            | EnumFlags.BitOp.And -> a && b
+            | EnumFlags.BitOp.Xor -> a <> b
 
     /// Condition formulas over two atoms, including a tautology and a contradiction built from
     /// correlated occurrences of the same atom.
@@ -91,9 +91,9 @@ module FlagFactsTests =
             else
                 match nextInt 4 with
                 | 0 -> TCond (List.item (nextInt (List.length formulas)) formulas, go (depth - 1), go (depth - 1))
-                | 1 -> TOp (TaskCompletionSourceAnalyzer.BitOp.Or, go (depth - 1), go (depth - 1))
-                | 2 -> TOp (TaskCompletionSourceAnalyzer.BitOp.And, go (depth - 1), go (depth - 1))
-                | _ -> TOp (TaskCompletionSourceAnalyzer.BitOp.Xor, go (depth - 1), go (depth - 1))
+                | 1 -> TOp (EnumFlags.BitOp.Or, go (depth - 1), go (depth - 1))
+                | 2 -> TOp (EnumFlags.BitOp.And, go (depth - 1), go (depth - 1))
+                | _ -> TOp (EnumFlags.BitOp.Xor, go (depth - 1), go (depth - 1))
 
         go maxDepth
 
@@ -154,7 +154,7 @@ module FlagFactsTests =
                 let isFree i = Set.contains i freeSet
 
                 for conds in pathCondCandidates do
-                    let facts = TaskCompletionSourceAnalyzer.BitTree.flagFactsUnder isFree conds tree
+                    let facts = EnumFlags.BitTree.flagFactsUnder isFree conds tree
 
                     let pathHolds (condAtoms : bool[]) =
                         conds
