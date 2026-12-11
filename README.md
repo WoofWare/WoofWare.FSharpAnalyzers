@@ -72,6 +72,12 @@ This analyzer mirrors the C# analyzer [CA2261](https://learn.microsoft.com/en-us
 
 We don't try hard to follow e.g. options defined through a `let`-binding, so false negatives are possible.
 
+## UncheckedWhenAnyAnalyzer
+
+Reports an unused winner from `let! _ = Task.WhenAny ...`. Awaiting the outer task only tells you that one operation finished. Inspect or await the winner to observe its outcome.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-WHEN-ANY`.
+
 ## ReferenceEqualsAnalyzer
 
 Bans the use of `Object.ReferenceEquals`.
