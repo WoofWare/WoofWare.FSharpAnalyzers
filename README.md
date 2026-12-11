@@ -223,6 +223,12 @@ let simpleAsync (x : Async<int>) = x
 They're not *quite* the same, because the `return!` phrasing can involve a call to `builder.Delay` and/or `builder.Run`, but I claim that this is a baroque and needlessly clever way to phrase that.
 If you genuinely need the `Delay` behavior for laziness, consider making this explicit with a function or documenting why the indirection is necessary.
 
+## ThrowingInFinallyAnalyzer
+
+Warns about direct F# throwing functions in synchronous `finally` blocks, using the same list as `ThrowingInDisposeAnalyzer`. A nested handler protects its try body. The check does not infer exceptions from arbitrary calls or follow deferred work.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-THROWING-FINALLY`.
+
 # Licence
 
 WoofWare.FSharpAnalyzers is licensed to you under the MIT licence, a copy of which can be found at [LICENSE.md](./LICENSE.md).
