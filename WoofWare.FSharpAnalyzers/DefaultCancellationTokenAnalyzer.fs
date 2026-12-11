@@ -30,19 +30,26 @@ module DefaultCancellationTokenAnalyzer =
     let private analyze tree =
         let warnings = ResizeArray<Message>()
 
-        let rec visit expr =
+        let rec visit hasToken expr =
             match expr with
             | Quote _ -> ()
+            | Lambda (v, body) -> visit (hasToken || token v.FullType) body
             | _ ->
                 match expr with
-                | Call (_, f, _, _, args) when f.IsMember ->
+                | Call (_, f, _, _, args) when hasToken && f.IsMember ->
                     match Typed.typeName expr.Type with
                     | Some "System.Threading.Tasks.Task"
                     | Some "System.Threading.Tasks.Task`1"
                     | Some "System.Threading.Tasks.ValueTask"
                     | Some "System.Threading.Tasks.ValueTask`1" ->
                         match List.tryLast args with
-                        | Some arg when isDefault arg ->
+                        | Some arg when
+                            isDefault arg
+                            && (f.CurriedParameterGroups
+                                |> Seq.tryLast
+                                |> Option.bind Seq.tryLast
+                                |> Option.exists (fun p -> token p.Type))
+                            ->
                             warnings.Add (
                                 Typed.warning
                                     Name
@@ -54,13 +61,10 @@ module DefaultCancellationTokenAnalyzer =
                     | _ -> ()
                 | _ -> ()
 
-                expr.ImmediateSubExpressions |> Seq.iter visit
+                expr.ImmediateSubExpressions |> Seq.iter (visit hasToken)
 
         Typed.walkBodies
-            (fun _ groups body ->
-                if groups |> List.concat |> List.exists (fun v -> token v.FullType) then
-                    visit body
-            )
+            (fun _ groups body -> visit (groups |> List.concat |> List.exists (fun v -> token v.FullType)) body)
             tree
 
         List.ofSeq warnings
