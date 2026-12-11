@@ -30,7 +30,7 @@ This analyzer detects when you've fallen into that pit of failure.
 
 ## UncheckedSemaphoreWaitAnalyzer
 
-A timed `SemaphoreSlim.Wait` or `WaitAsync` returns false on timeout. Check the boolean before entering the critical section or releasing a permit. This rule checks directly discarded synchronous results and unused results after a standard bind.
+A timed `SemaphoreSlim.Wait` or `WaitAsync` returns false on timeout. Check the boolean before entering the critical section or releasing a permit. This rule checks directly discarded synchronous results and unused results from direct task binds. It skips literal infinite timeouts and does not follow await adapters or aliases of the operation.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-SEMAPHORE-WAIT`.
 

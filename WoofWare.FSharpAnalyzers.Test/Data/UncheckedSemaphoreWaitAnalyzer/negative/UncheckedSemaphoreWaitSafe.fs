@@ -21,3 +21,11 @@ let shadow (gate : SemaphoreSlim) =
             failwith "timeout"
 
     gate.Wait 0 |> ignore
+
+let infinite (gate : SemaphoreSlim) =
+    gate.Wait Timeout.Infinite |> ignore
+
+    task {
+        let! _ = gate.WaitAsync Timeout.InfiniteTimeSpan
+        return ()
+    }

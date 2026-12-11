@@ -53,11 +53,6 @@ module internal Discard =
         | Direct of FSharpExpr
         | Awaited of work : FSharpExpr * result : FSharpType
 
-    let rec private uses symbol =
-        function
-        | Value v -> v = symbol
-        | expr -> expr.ImmediateSubExpressions |> Seq.exists (uses symbol)
-
     let private isIgnore (v : FSharpMemberOrFunctionOrValue) =
         v.FullName = "Microsoft.FSharp.Core.Operators.ignore"
 
@@ -69,15 +64,66 @@ module internal Discard =
            | Some "Microsoft.FSharp.Control.FSharpAsyncBuilder" -> true
            | _ -> false
 
-    let tryFind =
+
+    let private (|Ignore|_|) =
         function
-        | Call (None, f, _, _, [ arg ]) when isIgnore f -> Some (Direct arg)
-        | Call (None, pipe, _, _, [ arg ; Lambda (x, Call (None, f, _, _, [ Value y ])) ]) when
-            pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)" && x = y && isIgnore f
-            ->
-            Some (Direct arg)
-        | Let ((v, arg, _), body) when not v.IsMutable && not (uses v body) -> Some (Direct arg)
-        | Sequential (arg, _) -> Some (Direct arg)
-        | Call (_, bind, _, _, [ work ; Lambda (v, body) ]) when isBind bind && not (uses v body) ->
-            Some (Awaited (work, v.FullType))
+        | Lambda (x, Call (None, f, _, _, [ Value y ])) when x = y && isIgnore f -> Some ()
         | _ -> None
+
+    // Record references once, including captures in quotations. Decide whether
+    // candidate bindings were used only after seeing the complete file.
+    let collect choose tree =
+        let refs = System.Collections.Generic.HashSet<FSharpMemberOrFunctionOrValue>()
+        let pending = ResizeArray<FSharpMemberOrFunctionOrValue option * Message>()
+
+        let consider symbol site =
+            choose site |> Option.iter (fun m -> pending.Add (symbol, m))
+
+        let rec visit quoted (expr : FSharpExpr) =
+            match expr with
+            | Value v -> refs.Add v |> ignore
+            | _ when quoted -> ()
+            | Call (None, f, _, _, [ arg ]) when isIgnore f && expr.Range <> arg.Range -> consider None (Direct arg)
+            | Call (None, pipe, _, _, [ arg ; Ignore ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)" ->
+                consider None (Direct arg)
+            | Call (None, pipe, _, _, [ Ignore ; arg ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(<|)" ->
+                consider None (Direct arg)
+            | Let ((v, arg, _), _) when not v.IsMutable -> consider (Some v) (Direct arg)
+            | Sequential (arg, _) -> consider None (Direct arg)
+            | Call (_, bind, _, _, [ work ; Lambda (v, body) ]) when isBind bind ->
+                // A named let! may bind the compiler's parameter to the source name.
+                let result =
+                    match body with
+                    | Let ((alias, Value source, _), _) when v.IsCompilerGenerated && v = source && not alias.IsMutable ->
+                        alias
+                    | _ -> v
+
+                consider (Some result) (Awaited (work, v.FullType))
+            | _ -> ()
+
+            let quoted =
+                match expr with
+                | Quote _ -> true
+                | _ -> quoted
+
+            for child in expr.ImmediateSubExpressions do
+                visit quoted child
+
+        Typed.walkBodies
+            (fun enclosing _ body ->
+                if enclosing.IsNone then
+                    consider None (Direct body)
+
+                visit false body
+            )
+            tree
+
+        pending
+        |> Seq.choose (fun (symbol, message) ->
+            if Option.exists refs.Contains symbol then
+                None
+            else
+                Some message
+        )
+        |> Seq.distinctBy _.Range
+        |> Seq.toList

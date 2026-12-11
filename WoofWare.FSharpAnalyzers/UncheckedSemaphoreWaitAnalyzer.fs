@@ -15,30 +15,31 @@ module UncheckedSemaphoreWaitAnalyzer =
     [<Literal>]
     let ShortDescription = "Check whether a timed SemaphoreSlim wait succeeded"
 
+    let private infinite =
+        function
+        | Const (:? int as ms, _) :: _ -> ms = System.Threading.Timeout.Infinite
+        | ILFieldGet (None, ty, "InfiniteTimeSpan") :: _ -> Typed.typeName ty = Some "System.Threading.Timeout"
+        | _ -> false
+
     let private analyze =
-        Typed.collect (fun expr ->
-            match Discard.tryFind expr with
-            | Some (Discard.Direct (Call (_, f, _, _, _) as call)) when
-                f.FullName = "System.Threading.SemaphoreSlim.Wait"
-                && Typed.typeName call.Type = Some "System.Boolean"
-                ->
-                Some (
-                    Typed.warning
-                        Name
-                        Code
-                        call.Range
-                        "Check whether Wait acquired the semaphore before proceeding. A timeout returns false."
-                )
-            | Some (Discard.Awaited ((Call (_, f, _, _, _) as call), result)) when
-                f.FullName = "System.Threading.SemaphoreSlim.WaitAsync"
+        Discard.collect (fun site ->
+            let call, result, name =
+                match site with
+                | Discard.Direct e -> e, e.Type, "Wait"
+                | Discard.Awaited (e, ty) -> e, ty, "WaitAsync"
+
+            match call with
+            | Call (_, f, _, _, args) when
+                f.FullName = "System.Threading.SemaphoreSlim." + name
                 && Typed.typeName result = Some "System.Boolean"
+                && not (infinite args)
                 ->
                 Some (
                     Typed.warning
                         Name
                         Code
                         call.Range
-                        "Check whether WaitAsync acquired the semaphore before proceeding. A timeout returns false."
+                        $"Check whether {name} acquired the semaphore before proceeding. A timeout returns false."
                 )
             | _ -> None
         )
