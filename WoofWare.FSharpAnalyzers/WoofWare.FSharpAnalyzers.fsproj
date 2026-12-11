@@ -39,6 +39,7 @@
     <Compile Include="SuppressThrowingGenericAnalyzer.fs" />
     <Compile Include="TaskCompletionSourceAnalyzer.fs" />
     <Compile Include="ThrowingInDisposeAnalyzer.fs" />
+    <Compile Include="DefaultCancellationTokenAnalyzer.fs" />
     <Compile Include="ValueTaskAwaitAnalyzer.fs" />
     <None Include="..\logos\light.png">
       <Pack>True</Pack>

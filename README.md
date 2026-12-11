@@ -16,6 +16,12 @@ If you find false negatives or false positives, please do raise GitHub issues!
 
 # Analyzers
 
+## DefaultCancellationTokenAnalyzer
+
+Checks task-returning member calls ending in `CancellationToken.None` or `Unchecked.defaultof<CancellationToken>` inside a function taking a token. Deliberately independent work, such as cleanup, can be suppressed.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-DEFAULT-CT`.
+
 ## MissingCancellationTokenAnalyzer
 
 Prompts you to use overloads of `Task`/`ValueTask`-returning methods that take `CancellationToken`s.
