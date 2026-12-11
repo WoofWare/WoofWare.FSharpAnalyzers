@@ -19,6 +19,11 @@ module DefaultCancellationTokenAnalyzer =
     let private token ty =
         Typed.typeName ty = Some "System.Threading.CancellationToken"
 
+    // A generated continuation can bind a token even when no caller
+    // supplied a token to the enclosing function.
+    let private tokenParameter (v : FSharpMemberOrFunctionOrValue) =
+        not v.IsCompilerGenerated && token v.FullType
+
     let private isDefault (expr : FSharpExpr) =
         token expr.Type
         && match expr with
@@ -33,7 +38,7 @@ module DefaultCancellationTokenAnalyzer =
         let rec visit hasToken expr =
             match expr with
             | Quote _ -> ()
-            | Lambda (v, body) -> visit (hasToken || token v.FullType) body
+            | Lambda (v, body) -> visit (hasToken || tokenParameter v) body
             | _ ->
                 match expr with
                 | Call (_, f, _, _, args) when hasToken && f.IsMember ->
@@ -63,9 +68,7 @@ module DefaultCancellationTokenAnalyzer =
 
                 expr.ImmediateSubExpressions |> Seq.iter (visit hasToken)
 
-        Typed.walkBodies
-            (fun _ groups body -> visit (groups |> List.concat |> List.exists (fun v -> token v.FullType)) body)
-            tree
+        Typed.walkBodies (fun _ groups body -> visit (groups |> List.concat |> List.exists tokenParameter) body) tree
 
         List.ofSeq warnings
 
