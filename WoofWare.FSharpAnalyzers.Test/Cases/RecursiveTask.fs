@@ -22,4 +22,7 @@ module RecursiveTaskCases =
                     let invocation = call.Replace ("loop", name)
                     yield $"() = ()\nlet rec {name} n : {ty} = task {{ if n > 0 then return! §{invocation} }}"
                 yield "() = task { return! Task.CompletedTask }"
+                yield
+                    "() = ()\nlet rec make () : Task<unit -> Task> = task { return fun () -> task { return! make () } :> Task }"
+                yield "() = ()\nlet rec run n : Task<unit> = task { if n>0 then return! (§run (n-1) :> Task) }"
             ]

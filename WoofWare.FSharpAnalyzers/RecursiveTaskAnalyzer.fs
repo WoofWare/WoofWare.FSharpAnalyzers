@@ -23,6 +23,7 @@ module RecursiveTaskAnalyzer =
 
     let rec private returned =
         function
+        | Coerce (_, body) -> returned body
         | Let ((v, _, _), body) when v.IsCompilerGenerated -> returned body
         | e -> e
 
@@ -53,10 +54,15 @@ module RecursiveTaskAnalyzer =
                     | _ -> ()
                 | _ -> ()
 
-                for arg in args do
-                    match arg with
-                    | Lambda (_, body) -> walk body
-                    | _ -> walk arg
+                // Only the builder's control-flow lambdas execute here.
+                // Functions supplied to Return are values, not continuations.
+                match f.DisplayName, args with
+                | ("Delay" | "While" | "For" | "Bind" | "Using" | "TryWith" | "TryFinally"), _ ->
+                    for arg in args do
+                        match arg with
+                        | Lambda (_, body) -> walk body
+                        | _ -> walk arg
+                | _ -> List.iter walk args
             | _ -> expr.ImmediateSubExpressions |> Seq.iter walk
 
         Typed.walkBodies
