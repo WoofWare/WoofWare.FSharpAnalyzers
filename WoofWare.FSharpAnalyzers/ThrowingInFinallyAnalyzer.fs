@@ -22,6 +22,16 @@ module ThrowingInFinallyAnalyzer =
         let rec visit inCleanup expr =
             match expr with
             | Quote _ -> ()
+            // Actual applications execute one lambda per supplied argument.
+            // Partial applications leave any remaining lambdas deferred.
+            | Application (fn, _, (_ :: _ as args)) ->
+                List.iter (visit inCleanup) args
+                apply inCleanup fn args
+            | Typed.Pipe (input, (Lambda (v, _) as fn)) when
+                not v.IsCompilerGenerated || v.DeclarationLocation <> fn.Range
+                ->
+                visit inCleanup input
+                apply inCleanup fn [ input ]
             | Lambda (_, body) -> visit false body
             | FastIntegerForLoop (first, last, Lambda (_, body), _, _, _) ->
                 List.iter (visit inCleanup) [ first ; last ; body ]
@@ -64,8 +74,13 @@ module ThrowingInFinallyAnalyzer =
 
                 expr.ImmediateSubExpressions |> Seq.iter (visit inCleanup)
 
+        and apply inCleanup fn args =
+            match fn, args with
+            | Lambda (_, body), _ :: rest -> apply inCleanup body rest
+            | _ -> visit inCleanup fn
+
         Typed.walkBodies (fun _ _ -> visit false) tree
-        List.ofSeq warnings
+        warnings |> Seq.distinctBy _.Range |> Seq.toList
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =
