@@ -51,7 +51,8 @@ let unused = start ()"""
     [<Test>]
     let ``track task identity through module declarations and payloads`` () =
         let declarations =
-            """let passthrough x = x
+            """let keep x _ = x
+let passthrough x = x
 let preserved = Task.Delay 1
 let indirect = passthrough preserved
 let checkIndirect () = ignore indirect; preserved
@@ -95,4 +96,7 @@ let tupled = let x = Task.Delay 1 in (x, x)"""
                 yield "(p:Task) = task { let! _ = p |> Task.FromResult in return p }"
                 yield "() = task { let! _ = §Task.Delay 1 |> Task.FromResult in return () }"
                 yield "() = async { let! _ = §async.Return <| Task.Delay 1 in return () }"
+                yield! Cases.possibleForwards "Task"
+                for winner in [ "Result" ; "GetAwaiter().GetResult()" ] do
+                    yield $"(a:Task) (b:Task) = ignore (Task.WhenAny(a,b).{winner}); Task.WhenAll(a,b)"
             ]
