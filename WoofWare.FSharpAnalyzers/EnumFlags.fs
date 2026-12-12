@@ -144,23 +144,26 @@ module EnumFlags =
                 Set.unionMany [ BoolFormula.atoms cond ; atoms thenTree ; atoms elseTree ]
             | BitTree.Op (_, lhs, rhs) -> Set.union (atoms lhs) (atoms rhs)
 
+        let private combine op lhs rhs =
+            match op with
+            | BitOp.Or -> FlagFacts.bitwiseOr lhs rhs
+            | BitOp.And -> FlagFacts.bitwiseAnd lhs rhs
+            | BitOp.Xor -> FlagFacts.bitwiseXor lhs rhs
+
         /// Facts about the bit under one fixed valuation of the condition atoms.
         let rec eval (valuation : int -> bool) (t : BitTree) : FlagFacts =
             match t with
             | BitTree.Leaf facts -> facts
-            | BitTree.Cond (cond, thenTree, elseTree) ->
-                if BoolFormula.eval valuation cond then
-                    eval valuation thenTree
-                else
-                    eval valuation elseTree
-            | BitTree.Op (op, lhs, rhs) ->
-                let lhs = eval valuation lhs
-                let rhs = eval valuation rhs
+            | BitTree.Cond (cond, yes, no) -> eval valuation (if BoolFormula.eval valuation cond then yes else no)
+            | BitTree.Op (op, lhs, rhs) -> combine op (eval valuation lhs) (eval valuation rhs)
 
-                match op with
-                | BitOp.Or -> FlagFacts.bitwiseOr lhs rhs
-                | BitOp.And -> FlagFacts.bitwiseAnd lhs rhs
-                | BitOp.Xor -> FlagFacts.bitwiseXor lhs rhs
+        /// A linear proof independent of guard correlations. A conditional
+        /// guarantees only facts common to both arms, even beyond AtomCap.
+        let rec internal unconditional tree =
+            match tree with
+            | BitTree.Leaf facts -> facts
+            | BitTree.Cond (_, yes, no) -> FlagFacts.meet (unconditional yes) (unconditional no)
+            | BitTree.Op (op, lhs, rhs) -> combine op (unconditional lhs) (unconditional rhs)
 
         /// Facts about the bit across all reachable paths.
         ///
@@ -385,6 +388,12 @@ module EnumFlags =
             atoms.NoteOpaqueReads (valueReads expr)
             BoolFormula.Atom (atoms.FreshOpaque ())
 
+    let private extend env bindings =
+        (env, bindings)
+        ||> List.fold (fun acc ((v : FSharpMemberOrFunctionOrValue), rhs, _) ->
+            if v.IsMutable then acc else (v, rhs) :: acc
+        )
+
     // Extra value substitutions may expose guards with unmodelled dependencies.
     // They are safe when proving a bit for every valuation, but cannot establish
     // that a particular valuation is reachable.
@@ -411,8 +420,9 @@ module EnumFlags =
                 budget.Value <- budget.Value - 1
                 bit rhs
             | None -> BitTree.Leaf FlagFacts.unknown
-        | AllValues _, Let ((v, rhs, _), body) when not v.IsMutable ->
-            toBitTree analysis mask ((v, rhs) :: env) atoms body
+        | AllValues _, Sequential (_, value) -> bit value
+        | AllValues _, Let (binding, body) -> toBitTree analysis mask (extend env [ binding ]) atoms body
+        | AllValues _, LetRec (bindings, body) -> toBitTree analysis mask (extend env bindings) atoms body
         | AllValues _, Call (None, op, _, _, [ arg ]) when isCoreOperator "op_LogicalNot" op ->
             BitTree.Op (BitOp.Xor, BitTree.Leaf FlagFacts.alwaysSet, bit arg)
         | _, Const (value, _) ->
@@ -487,7 +497,7 @@ module EnumFlags =
         (pathConds : (FSharpExpr * bool) list)
         (expr : FSharpExpr)
         =
-        inspect env (flagFacts mask env constrainedVars pathConds) expr
+        inspect (flagFacts mask env constrainedVars pathConds) expr
 
         match expr with
         | IfThenElse (cond, thenExpr, elseExpr) ->
@@ -527,26 +537,40 @@ module EnumFlags =
         | FSharpImplementationFileDeclaration.InitAction expr -> walkExpr mask inspect [] [] [] expr
 
 
-    let private traverse mask inspect (tree : FSharpImplementationFileContents) =
+    let walk mask inspect (tree : FSharpImplementationFileContents) =
         for decl in tree.Declarations do
             walkDeclaration mask inspect decl
 
-    let walk mask inspect =
-        traverse mask (fun _ facts -> inspect facts)
+    /// Only facts holding for every argument value are needed here. Keep
+    /// recursive substitution out of the reachability analysis altogether.
+    let walkAlwaysSet mask inspect (tree : FSharpImplementationFileContents) =
+        let rec visit env expr =
+            let alwaysSet arg =
+                let bits = toBitTree (AllValues (ref 64)) mask env (AtomAllocator ()) arg
 
-    /// Substituting options can expose dependencies hidden by an opaque guard
-    /// or a pattern match. Require the bit for every possible input to the
-    /// value expression. No claim about the reachability of a branch is needed.
-    let walkAlwaysSet mask inspect =
-        traverse
-            mask
-            (fun env _ ->
-                let alwaysSet expr =
-                    // Quantify over every guard independently. Impossible combinations
-                    // can only prevent us from proving the bit.
-                    toBitTree (AllValues (ref 64)) mask env (AtomAllocator ()) expr
-                    |> BitTree.flagFactsUnder (fun _ -> false) []
-                    |> FlagFacts.isAlwaysSet
+                FlagFacts.isAlwaysSet (BitTree.unconditional bits)
+                || FlagFacts.isAlwaysSet (BitTree.flagFactsUnder (fun _ -> false) [] bits)
 
-                inspect alwaysSet
-            )
+            match expr with
+            | Quote _ -> ()
+            | Let (((_, rhs, _) as binding), body) ->
+                visit env rhs
+                visit (extend env [ binding ]) body
+            | LetRec (bindings, body) ->
+                let inner = extend env bindings
+
+                for _, rhs, _ in bindings do
+                    visit inner rhs
+
+                visit inner body
+            | _ ->
+                inspect alwaysSet expr
+                expr.ImmediateSubExpressions |> List.iter (visit env)
+
+        let rec declaration =
+            function
+            | FSharpImplementationFileDeclaration.Entity (_, decls) -> List.iter declaration decls
+            | FSharpImplementationFileDeclaration.MemberOrFunctionOrValue (_, _, body)
+            | FSharpImplementationFileDeclaration.InitAction body -> visit [] body
+
+        List.iter declaration tree.Declarations
