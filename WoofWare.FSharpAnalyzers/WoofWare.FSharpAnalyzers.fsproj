@@ -29,6 +29,7 @@
     <Compile Include="Typed.fs" />
     <Compile Include="UncheckedSemaphoreWaitAnalyzer.fs" />
     <Compile Include="BoolFormula.fs" />
+    <Compile Include="EnumFlags.fs" />
     <Compile Include="BlockingCallsAnalyzer.fs" />
     <Compile Include="EarlyReturnAnalyzer.fs" />
     <Compile Include="MissingCancellationTokenAnalyzer.fs" />
