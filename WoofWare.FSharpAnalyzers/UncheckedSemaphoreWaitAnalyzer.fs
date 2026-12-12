@@ -29,7 +29,7 @@ module UncheckedSemaphoreWaitAnalyzer =
                 | Discard.Awaited (e, ty) -> e, ty, "WaitAsync"
 
             match call with
-            | Call (_, f, _, _, args) when
+            | Typed.Invocation (f, args) when
                 f.FullName = "System.Threading.SemaphoreSlim." + name
                 && Typed.typeName result = Some "System.Boolean"
                 && not (infinite args)
