@@ -20,6 +20,11 @@ module AsyncUnderLockAnalyzer =
     let private analyze tree =
         let messages = ResizeArray<Message>()
 
+        let rec (|Uncoerced|) expr =
+            match expr with
+            | Coerce (_, inner) -> (|Uncoerced|) inner
+            | _ -> expr
+
         let inspect body =
             let locals =
                 System.Collections.Generic.Dictionary<FSharpMemberOrFunctionOrValue, FSharpExpr>()
@@ -51,7 +56,7 @@ module AsyncUnderLockAnalyzer =
                     result yes
                     result no
                 | DecisionTree (_, targets) -> targets |> List.iter (snd >> result)
-                | Application (Lambda (builder, Call (Some (Value receiver), operation, _, _, _)), _, [ _ ]) when
+                | Application (Lambda (builder, Uncoerced (Call (Some (Value receiver), operation, _, _, _))), _, [ _ ]) when
                     builder.IsCompilerGenerated
                     && receiver = builder
                     && (operation.DisplayName = "Run" || operation.DisplayName = "Delay")

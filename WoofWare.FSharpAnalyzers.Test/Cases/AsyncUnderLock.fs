@@ -30,4 +30,8 @@ let gate = obj ()"""
 
                     yield
                         $"() = lock gate (fun () -> let rec go n = if n=0 then 1 else go (n-1) in §{builder} {{ return go 1 }})"
+                for builder in [ "task" ; "backgroundTask" ] do
+                    for resultType in [ "Task" ; "Task<unit>" ] do
+                        yield $"() : {resultType} = lock gate (fun () -> §{builder} {{ do! Task.Delay 1 }})"
+                        yield $"() : {resultType} = let t = {builder} {{ return () }} in lock gate (fun () -> t)"
             ]
