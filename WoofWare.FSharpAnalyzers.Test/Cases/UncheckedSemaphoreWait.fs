@@ -26,4 +26,19 @@ module UncheckedSemaphoreWaitCases =
                 yield "() = task { let! x = gate.WaitAsync 0 in return x }"
                 yield "() = task { let! _ = Timeout.Infinite |> gate.WaitAsync in return () }"
                 yield! Cases.parallelBindings "gate.WaitAsync 0"
+                for discard in
+                    [
+                        "ignore x"
+                        "let _ = x in ()"
+                        "x |> fun _ -> ()"
+                        "x |> fun y -> ignore y"
+                        "(fun _ -> ()) x"
+                    ] do
+                    yield $"() = let x = §gate.Wait 0 in {discard}"
+                    yield $"() = let x = gate.Wait 0 in ({discard}); not x"
+                    yield $"() = task {{ let! x = §gate.WaitAsync 0 in {discard} }}"
+                    yield $"() = task {{\n    let! x = gate.WaitAsync 0\n    do ({discard})\n    return x\n  }}"
+                yield "() = §gate.Wait 0 |> fun _ -> ignore (gate.Release())"
+                yield
+                    "() = task {\n    let! _ = §gate.WaitAsync 0\n    and! (x,y) = Task.FromResult(3,4)\n    return x,y\n  }"
             ]

@@ -142,10 +142,25 @@ module internal Discard =
 
         let pending = ResizeArray<bool ref * Message>()
 
-        let candidate site =
+        let candidateAt location site =
             let used = ref false
-            choose site |> Option.iter (fun m -> pending.Add (used, m))
+
+            choose site
+            |> Option.iter (fun m ->
+                let message =
+                    match location with
+                    | None -> m
+                    | Some range ->
+                        { m with
+                            Range = range
+                        }
+
+                pending.Add (used, message)
+            )
+
             Leaf used
+
+        let candidate = candidateAt None
 
         let rec bound (ty : FSharpType) work =
             match work with
@@ -160,21 +175,26 @@ module internal Discard =
 
         // Follow structural projections only. For an unrecognised use the
         // normal traversal observes the whole tuple, which is conservative.
-        let rec project env expr =
+        let rec project location env expr =
             match expr with
+            | Application (Value v, _, [])
             | Value v ->
                 match List.tryPick (fun (key, x) -> if v = key then Some x else None) env with
                 | Some x -> Some x
-                | None when v.IsCompilerGenerated -> find v
+                | None when not v.IsMutable -> find v
                 | None -> None
-            | AddressOf e -> project env e
+            | AddressOf e -> project location env e
             | TupleGet (_, i, tuple) ->
-                match i, project env tuple with
+                match i, project location env tuple with
                 | 0, Some (Pair (a, _)) -> Some a
                 | 1, Some (Pair (_, b)) -> Some b
+                // Inside a payload tuple the component is new work. Name its
+                // binding, not the synthetic projection in the continuation.
+                | _, Some (Leaf _) -> Some (candidateAt location (Direct expr))
                 | _ -> None
             | Let ((v, rhs, _), body) when v.IsCompilerGenerated ->
-                project env rhs |> Option.bind (fun x -> project ((v, x) :: env) body)
+                project location env rhs
+                |> Option.bind (fun x -> project location ((v, x) :: env) body)
             | _ -> None
 
         let direct expr =
@@ -188,32 +208,35 @@ module internal Discard =
 
             let walk = visit false
 
+            // Let, application, pipes, and wildcard discards transfer the
+            // same immutable value. Only a non-forwarding read observes it.
+            let transfer (target : FSharpMemberOrFunctionOrValue option) arg =
+                let origin =
+                    match project (target |> Option.map _.DeclarationLocation) [] arg with
+                    | Some existing when not (target |> Option.exists _.IsMutable) -> existing
+                    | _ ->
+                        walk arg
+                        candidate (direct arg)
+
+                target |> Option.iter (fun v -> origins.[v] <- origin)
+
             match expr with
             | Value v -> find v |> Option.iter observe
             | Call (None, v, _, _, []) when origins.ContainsKey v -> observe origins.[v]
             | _ when quoted -> children ()
             | Quote _ -> expr.ImmediateSubExpressions |> List.iter (visit true)
-            | Typed.Invocation (f, [ arg ]) when isIgnore f && expr.Range <> arg.Range ->
-                match arg with
-                | Value v when origins.ContainsKey v && not v.IsMutable -> ()
-                | _ ->
-                    candidate (Direct arg) |> ignore
-                    walk arg
-            | Typed.Pipe (input, Lambda (v, body)) ->
-                walk input
-                origins.[v] <- candidate (Direct input)
-                walk body
+            | Typed.Pipe (arg, Lambda (v, body))
+            | Application (Lambda (v, body), _, [ arg ])
             | Let ((v, arg, _), body) ->
-                match project [] arg with
-                | Some origin when not v.IsMutable -> origins.[v] <- origin
-                | _ ->
-                    walk arg
-                    origins.[v] <- candidate (direct arg)
-
+                transfer (Some v) arg
                 walk body
-            | Sequential (arg, _) ->
-                candidate (direct arg) |> ignore
-                children ()
+            | Call (_, f, _, _, [ arg ]) when isIgnore f ->
+                match arg with
+                | Value v when expr.Range = arg.Range && not (origins.ContainsKey v) -> ()
+                | _ -> transfer None arg
+            | Sequential (arg, rest) ->
+                transfer None arg
+                walk rest
             | Call (_, bind, _, _, [ work ; Lambda (v, body) ]) when acceptsBind bind ->
                 walk work
                 origins.[v] <- bound v.FullType work
