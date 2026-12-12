@@ -36,6 +36,7 @@
     <Compile Include="ReferenceEqualsAnalyzer.fs" />
     <Compile Include="ReturnBangOnlyAnalyzer.fs" />
     <Compile Include="StreamReadAnalyzer.fs" />
+    <Compile Include="AsyncUnderLockAnalyzer.fs" />
     <Compile Include="SuppressThrowingGenericAnalyzer.fs" />
     <Compile Include="TaskCompletionSourceAnalyzer.fs" />
     <Compile Include="ThrowingInDisposeAnalyzer.fs" />
