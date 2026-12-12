@@ -193,3 +193,25 @@ module Cases =
                     yield $"(p:{ty}) = {builder} {{ let! _ = §{work} in let! _ = {work} in return () }}"
                     yield $"(p:{ty}) = {builder} {{ let! _ = {work} in let! a = {work} in return a }}"
         ]
+
+    /// Even if the expression returns the input indirectly, a later
+    /// observation must still suppress the warning. Include a pipe that
+    /// captures the forwarded argument and supplies an unrelated final one.
+    let possibleForwards ty =
+        [
+            for call in
+                [
+                    "keep p 1"
+                    "1 |> keep p"
+                    "keep p <| 1"
+                    "None |> Option.defaultValue p"
+                    "ValueOption.defaultValue p ValueNone"
+                    "Option.get (Some p)"
+                    "[p] |> List.head"
+                    "Task.FromResult(p).Result"
+                    "Task.FromResult(p).GetAwaiter().GetResult()"
+                ] do
+                yield $"(p:{ty}) = ignore ({call}); p"
+                yield $"(p:{ty}) = let alias = {call} in ignore alias; p"
+                yield $"(p:{ty}) = task {{ let! _ = Task.FromResult ({call}) in return p }}"
+        ]

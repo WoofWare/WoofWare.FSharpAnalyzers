@@ -50,10 +50,15 @@ module internal Typed =
         | Application (fn, _, (_ :: _ as args)) -> apply [] args fn
         | _ -> None
 
-    let (|ResolvedCall|_|) =
+    let (|AppliedCall|_|) =
         function
         | Applied (env, Call (receiver, f, _, _, args)) ->
             Some (Option.map (resolve env) receiver, f, List.map (resolve env) args)
+        | _ -> None
+
+    let (|ResolvedCall|_|) =
+        function
+        | AppliedCall call -> Some call
         | Call (receiver, f, _, _, args) -> Some (receiver, f, args)
         | _ -> None
 
@@ -163,6 +168,28 @@ module internal Discard =
     type private Rule =
         | Operation of (Site -> Message option)
         | ValueRule of (FSharpExpr -> FSharpType -> Message option)
+
+    // A partially applied function can carry an earlier argument into a
+    // pipe. Check both the original inputs and the reconstructed call.
+    // Decline to classify projections from tuples and generic containers.
+    let private mayForward (expr : FSharpExpr) inputs =
+        let output = expr.Type.StripAbbreviations ()
+
+        let carries (input : FSharpExpr) =
+            let ty = input.Type.StripAbbreviations ()
+
+            ty = output
+            || ty.IsTupleType
+            || (ty.HasTypeDefinition
+                && not ty.IsFunctionType
+                && ty.GenericArguments
+                   |> Seq.exists (fun arg -> arg.StripAbbreviations () = output))
+
+        List.exists carries inputs
+        || match expr with
+           | Typed.AppliedCall (receiver, _, args) -> Option.exists carries receiver || List.exists carries args
+           | Typed.Pipe _ -> true
+           | _ -> false
 
     let private collectUsing acceptsBind rule tree =
         let choose site =
@@ -305,14 +332,7 @@ module internal Discard =
                 | _, (NewObject _ | NewUnionCase _ | DefaultValue _) -> finish (ref Unseen)
                 | _, (Call _ | Application _) ->
                     match rule with
-                    | ValueRule _ when
-                        inputs
-                        |> List.exists (fun e ->
-                            let ty = e.Type.StripAbbreviations ()
-                            ty.IsTupleType || ty = expr.Type.StripAbbreviations ()
-                        )
-                        ->
-                        observed
+                    | ValueRule _ when mayForward expr inputs -> observed
                     | _ -> finish (ref Unseen)
                 | _ -> observed
 
