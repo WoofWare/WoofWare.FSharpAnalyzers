@@ -19,4 +19,8 @@ let save () : Result<int,string> = Ok 1"""
                 yield "() = let x = §save () in ignore x"
                 yield "() = §save () |> ignore"
                 yield! Cases.parallelBindings "Task.FromResult (save ())"
+                yield "() = let r = Error \"oops\" in ignore r; Result.defaultValue 0 r"
+                yield "() = let r = §Error \"oops\" in ignore r; ignore r"
+                yield "() = (fun _ -> ()) (§save ())"
+                yield "() = (fun r -> Result.isOk r) (save ())"
             ]
