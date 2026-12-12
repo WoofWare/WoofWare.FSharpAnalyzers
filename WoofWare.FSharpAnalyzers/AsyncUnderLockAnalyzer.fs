@@ -15,34 +15,66 @@ module AsyncUnderLockAnalyzer =
     [<Literal>]
     let ShortDescription = "Check asynchronous computations constructed under lock"
 
-    let rec private result =
-        function
-        | Coerce (_, inner)
-        | Let (_, inner)
-        | Sequential (_, inner) -> result inner
-        | body -> body
+    // Only follow values introduced inside this callback. A returned alias of
+    // an existing task does not imply that the lock started any work.
+    let private analyze tree =
+        let messages = ResizeArray<Message>()
 
-    let private analyze =
-        Typed.collect (
-            function
-            | Typed.Invocation (f, [ _ ; Lambda (_, body) ]) when f.FullName = "Microsoft.FSharp.Core.Operators.lock" ->
-                match result body with
-                | Application (Lambda (builder, _), _, [ _ ]) as work when builder.IsCompilerGenerated ->
+        let inspect body =
+            let locals =
+                System.Collections.Generic.Dictionary<FSharpMemberOrFunctionOrValue, FSharpExpr>()
+
+            let rec result expr =
+                match expr with
+                | Coerce (_, inner)
+                | Sequential (_, inner) -> result inner
+                | Let ((v, rhs, _), body) ->
+                    if not v.IsMutable then
+                        locals.[v] <- rhs
+
+                    result body
+                | Value v ->
+                    match locals.TryGetValue v with
+                    | true, rhs ->
+                        locals.Remove v |> ignore
+                        result rhs
+                    | _ -> ()
+                | IfThenElse (_, yes, no) ->
+                    result yes
+                    result no
+                | DecisionTree (_, targets) -> targets |> List.iter (snd >> result)
+                | Application (Lambda (builder, _), _, [ _ ]) when builder.IsCompilerGenerated ->
                     match Typed.typeName builder.FullType with
                     | Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
                     | Some "Microsoft.FSharp.Control.TaskBuilder"
                     | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" ->
-                        Some (
+                        messages.Add (
                             Typed.warning
                                 Name
                                 Code
-                                work.Range
+                                expr.Range
                                 "lock releases the monitor when the callback returns. It cannot protect deferred work or continuations after suspension."
                         )
-                    | _ -> None
-                | _ -> None
-            | _ -> None
-        )
+                    | _ -> ()
+                | _ -> ()
+
+            result body
+
+        let rec visit expr =
+            match expr with
+            | Quote _ -> ()
+            | _ ->
+                match expr with
+                | Typed.Invocation (f, [ _ ; Lambda (_, body) ]) when
+                    f.FullName = "Microsoft.FSharp.Core.Operators.lock"
+                    ->
+                    inspect body
+                | _ -> ()
+
+                expr.ImmediateSubExpressions |> List.iter visit
+
+        Typed.walkBodies (fun _ _ -> visit) tree
+        messages |> Seq.distinctBy _.Range |> Seq.toList
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =
