@@ -42,7 +42,7 @@ module RecursiveTaskAnalyzer =
                 match f.DisplayName, args with
                 | "ReturnFrom", [ work ] ->
                     match returned work with
-                    | Call (_, callee, _, _, _) as call when callee = enclosing ->
+                    | Typed.Invocation (callee, _) as call when callee = enclosing ->
                         warnings.Add (
                             Typed.warning
                                 Name
@@ -64,14 +64,19 @@ module RecursiveTaskAnalyzer =
                 match enclosing with
                 | Some v when
                     not v.IsMember
-                    && Typed.typeName v.ReturnParameter.Type = Some "System.Threading.Tasks.Task`1"
+                    && (
+                        match Typed.typeName v.ReturnParameter.Type with
+                        | Some "System.Threading.Tasks.Task"
+                        | Some "System.Threading.Tasks.Task`1" -> true
+                        | _ -> false
+                    )
                     ->
                     visit v body
                 | _ -> ()
             )
             tree
 
-        List.ofSeq warnings
+        warnings |> Seq.distinctBy _.Range |> Seq.toList
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =
