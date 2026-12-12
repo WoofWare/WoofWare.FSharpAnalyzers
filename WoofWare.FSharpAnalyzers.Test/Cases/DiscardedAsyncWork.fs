@@ -9,7 +9,10 @@ module DiscardedAsyncWorkCases =
     let ``check DiscardedAsyncWork diagnostic counts and locations`` () =
         Cases.check
             DiscardedAsyncWorkAnalyzer.cliAnalyzer
-            """let start () = Task.Delay 1"""
+            """let start () = Task.Delay 1
+let shared = start ()
+let other = start ()
+let unused = start ()"""
             [
                 yield "() = let _ = §ValueTask (start ()) in ()"
                 yield "() = let _ = §new Task (fun () -> ()) in ()"
@@ -38,4 +41,9 @@ module DiscardedAsyncWorkCases =
                     "(a:Task) (b:Task) = task { let! winner = Task.WhenAny(a,b) in let alias = winner in ignore alias }"
                 yield "(p:Task*int) = let a, _ = p in let b, _ = p in ignore a; b"
                 yield "(p:Task*int) = let a, _ = p in ignore a; p"
+                yield "() = task { let _ = shared in do! shared }"
+                yield "() = let alias = other in ignore alias; other"
+                yield "() = ignore §unused; ignore unused"
+                yield "() = ignore (§start ()); start ()"
+                yield! Cases.applications "start ()"
             ]
