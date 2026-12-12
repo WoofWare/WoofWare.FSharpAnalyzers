@@ -1,8 +1,6 @@
-WOOF-DROPPED-ASYNC | Warning | (6,4--6,11) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
-WOOF-DROPPED-ASYNC | Warning | (7,12--7,29) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
-WOOF-DROPPED-ASYNC | Warning | (8,12--8,19) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
+WOOF-DROPPED-ASYNC | Warning | (7,12--7,16) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
 WOOF-DROPPED-ASYNC | Warning | (9,4--9,9) | Discarding an Async does not start it. Run or return the computation.
-WOOF-DROPPED-ASYNC | Warning | (10,4--10,16) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
-WOOF-DROPPED-ASYNC | Warning | (14,17--14,64) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
-WOOF-DROPPED-ASYNC | Warning | (15,22--15,57) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
-WOOF-DROPPED-ASYNC | Warning | (19,21--19,44) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
+WOOF-DROPPED-ASYNC | Warning | (10,4--10,18) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
+WOOF-DROPPED-ASYNC | Warning | (14,50--14,63) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
+WOOF-DROPPED-ASYNC | Warning | (15,39--15,51) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
+WOOF-DROPPED-ASYNC | Warning | (19,21--19,44) | This task is discarded before it is started. Start it or return it to the caller.

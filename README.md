@@ -146,9 +146,9 @@ let tcs = TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchro
 
 ## DiscardedAsyncWorkAnalyzer
 
-Detects discarded `Async`, `Task` and `ValueTask` computations. A `let!` can also drop work when its payload is itself asynchronous. This rule excludes discarded `Task.WhenAny` winners.
+Warns when code discards an `async { … }`, `task { … }` or `backgroundTask { … }` computation, a `Task` constructor, or a direct call to `Task.Run` or `Task.Delay`. It skips `ValueTask`, parameters, published values, property reads and other calls. For example, `ignore (start ())` is silent because the function could return shared work.
 
-The check follows immutable aliases within a file. Reading any alias suppresses the warning. It skips calls that might forward an existing value, including calls with a tuple input, an input of the return type or a generic input containing that type. For `let!`, it checks asynchronous work returned directly by `Task.FromResult`, `async.Return` or a simple `Task.Factory.StartNew` callback. It skips opaque awaitables and adapters.
+The rule follows local immutable aliases. A read through any alias suppresses the warning. For `let!`, it looks inside `Task.FromResult`, `async.Return` and simple `Task.Factory.StartNew` callbacks when the producer is visible. It skips unknown awaitables.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-DROPPED-ASYNC`.
 
