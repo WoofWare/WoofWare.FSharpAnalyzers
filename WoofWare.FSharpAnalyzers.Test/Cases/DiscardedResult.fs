@@ -11,6 +11,8 @@ module DiscardedResultCases =
             DiscardedResultAnalyzer.cliAnalyzer
             """let _ = §Error "failed"
 let _ = §Ok 42
+let check () : Result<int,int> = Ok 1
+let (Ok value | Error value) = check ()
 let save () : Result<int,string> = Ok 1"""
             [
                 yield "() = §save () |> fun r -> ignore r"
@@ -23,4 +25,14 @@ let save () : Result<int,string> = Ok 1"""
                 yield "() = let r = §Error \"oops\" in ignore r; ignore r"
                 yield "() = (fun _ -> ()) (§save ())"
                 yield "() = (fun r -> Result.isOk r) (save ())"
+                yield! Cases.aliases "()" "save ()"
+                yield! Cases.aliases "(p:Result<int,string>)" "p"
+                yield! Cases.parameters "Result<int,string>"
+                yield "(r:Result<int,string>) = ignore r; Result.isOk r"
+                for value in [ "Error 1" ; "Ok 1" ] do
+                    yield $"() = let r = {value} in let s = r in ignore s; Result.isOk r"
+                    yield $"() = let r = {value} in let s = r in ignore r; Result.isOk s"
+                    yield $"() = let r = §{value} in let s = r in ignore r; ignore s"
+                yield "(p:Result<int,string>) = let mutable r = p in Result.isOk r"
+                yield "() = let mutable r = save () in Result.isOk r"
             ]
