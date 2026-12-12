@@ -9,7 +9,8 @@ module UncheckedSemaphoreWaitCases =
     let ``check UncheckedSemaphoreWait diagnostic counts and locations`` () =
         Cases.check
             UncheckedSemaphoreWaitAnalyzer.cliAnalyzer
-            """let gate = new SemaphoreSlim(1)"""
+            """type Foo = Foo of int
+let gate = new SemaphoreSlim(1)"""
             [
                 for timeout in [ "0" ; "Timeout.Infinite" ] do
                     for call in [ $"gate.Wait {timeout}" ; $"{timeout} |> gate.Wait" ] do
@@ -41,4 +42,14 @@ module UncheckedSemaphoreWaitCases =
                 yield "() = §gate.Wait 0 |> fun _ -> ignore (gate.Release())"
                 yield
                     "() = task {\n    let! _ = §gate.WaitAsync 0\n    and! (x,y) = Task.FromResult(3,4)\n    return x,y\n  }"
+                yield! Cases.aliases "()" "gate.Wait 0"
+                yield "() = let _, ok = §gate.Wait 0, gate.Wait 1 in ok"
+                yield "() = let ok, _ = gate.Wait 0, §gate.Wait 1 in ok"
+                yield "() = let _ = (printfn \"waiting\"; §gate.Wait 10) in ()"
+                yield
+                    "() = task {\n    let! _ = §gate.WaitAsync 0\n    and! Foo i = Task.FromResult (Foo 1)\n    return i\n  }"
+                yield "() = let mutable x = gate.Wait 0 in not x"
+                yield "() = let mutable x = gate.Wait 0 in let y = x in not y"
+                yield "() = <@ %(§gate.Wait 0 |> ignore; <@ () @>) @>"
+                yield "() = <@ <@ %(gate.Wait 0 |> ignore; <@ () @>) @> @>"
             ]

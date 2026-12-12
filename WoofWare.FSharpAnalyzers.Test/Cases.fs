@@ -100,3 +100,37 @@ module Cases =
 
                     yield String.concat "\n" ([ "() = task {" ] @ bindings @ [ $"    return ({results})" ; "  }" ])
         ]
+
+    /// A read of any name observes the value. With no reads, report its
+    /// first binding exactly once, however many times aliases are discarded.
+    let aliases parameters source =
+        [
+            for forward in
+                [
+                    "x"
+                    "x |> fun a -> a"
+                    "(fun a -> a) x"
+                    "let z = x in z"
+                    "let _, z = (), x in z"
+                ] do
+                for drop in [ "ignore y" ; "let _ = y in ()" ; "y |> fun _ -> ()" ] do
+                    for read in [ "()" ; "x" ; "y" ] do
+                        let mark = if read = "()" then "§" else ""
+
+                        yield
+                            $"{parameters} = let x = {mark}{source} in let y = {forward} in ({drop}); ignore x; {read}"
+        ]
+
+    /// A parameter can be read before or after its first discard. An unused
+    /// parameter on its own is outside the rule.
+    let parameters ty =
+        [
+            yield $"(p:{ty}) = ()"
+            for drop in [ "ignore §p" ; "let _ = §p in ()" ; "§p |> fun _ -> ()" ] do
+                let plain = drop.Replace ("§", "")
+                yield $"(p:{ty}) = ({drop}); ignore p"
+                yield $"(p:{ty}) = ({plain}); p"
+                yield $"(p:{ty}) = let x = p in ({plain}); x"
+                yield $"(p:{ty}) = let _ = p.GetHashCode() in ({plain})"
+                yield $"(p:{ty}) (q:{ty}) = ({drop}); q"
+        ]
