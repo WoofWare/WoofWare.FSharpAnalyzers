@@ -19,4 +19,9 @@ let jobs = load ()"""
                     yield $"(xs:Async<int> {ty}) = Async.Parallel(xs, maxDegreeOfParallelism=2)"
                 yield "() = §Async.Parallel jobs"
                 yield "() = Async.Parallel (load ())"
+                for factory in [ "Seq" ; "List" ; "Array" ] do
+                    yield $"() = Async.Parallel ({factory}.empty<Async<int>>)"
+                    yield $"(start:int -> Task<int>) = Task.WhenAll (Seq.map start {factory}.empty)"
+                yield
+                    "() = ()\ntype Worker(jobs:Async<int> list, xs:int list) =\n    member _.Run() = §Async.Parallel jobs\n    member _.Tasks(start:int -> Task<int>) = §Task.WhenAll (Seq.map start xs)"
             ]

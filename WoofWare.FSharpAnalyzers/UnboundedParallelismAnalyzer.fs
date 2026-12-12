@@ -22,7 +22,10 @@ module UnboundedParallelismAnalyzer =
         function
         | Coerce (_, x) -> variable x
         | Value v -> not v.IsCompilerGenerated
-        | Call (None, v, _, _, []) ->
+        | FSharpFieldGet (Some _, _, field) -> field.IsCompilerGenerated
+        // Generic module values are instantiated per use. They need not
+        // denote stored inputs (for example the standard empty collections).
+        | Call (None, v, _, _, []) when v.GenericParameters.Count = 0 ->
             v.IsModuleValueOrMember
             && not v.IsMember
             && not v.IsFunction
