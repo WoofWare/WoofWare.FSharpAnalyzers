@@ -13,7 +13,10 @@ module DiscardedResultCases =
 let _ = §Ok 42
 let check () : Result<int,int> = Ok 1
 let (Ok value | Error value) = check ()
-let save () : Result<int,string> = Ok 1"""
+let save () : Result<int,string> = Ok 1
+let shared = save ()
+let other = save ()
+let unused = save ()"""
             [
                 yield "() = §save () |> fun r -> ignore r"
                 yield "() = save () |> fun r -> Result.isOk r"
@@ -35,4 +38,9 @@ let save () : Result<int,string> = Ok 1"""
                     yield $"() = let r = §{value} in let s = r in ignore r; ignore s"
                 yield "(p:Result<int,string>) = let mutable r = p in Result.isOk r"
                 yield "() = let mutable r = save () in Result.isOk r"
+                yield "() = ignore shared; Result.isOk shared"
+                yield "() = let alias = other in ignore alias; Result.isOk other"
+                yield "() = ignore §unused; ignore unused"
+                yield "() = ignore (§save ()); save ()"
+                yield! Cases.applications "save ()"
             ]
