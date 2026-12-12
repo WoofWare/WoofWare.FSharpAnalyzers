@@ -44,3 +44,37 @@ let unused = save ()"""
                 yield "() = ignore (§save ()); save ()"
                 yield! Cases.applications "save ()"
             ]
+
+    [<Test>]
+    let ``track result identity through module declarations and payloads`` () =
+        let declarations =
+            """let passthrough x = x
+let preserved = (Ok 1 : Result<int,string>)
+let indirect = passthrough preserved
+let checkIndirect () = ignore indirect; preserved
+let first, second = (Ok 1 : Result<int,string>), (Ok 1 : Result<int,string>)
+let a,b = first, second
+let stored () = ignore §a; ignore first
+let (third, fourth) = (Ok 1 : Result<int,string>), (Ok 1 : Result<int,string>)
+let pair = third, fourth
+let usePair () = ignore third; pair"""
+
+        Cases.check
+            DiscardedResultAnalyzer.cliAnalyzer
+            (declarations
+             + "\n"
+             + Cases.moduleAliases "(Ok 1 : Result<int,string>)"
+             + "\nlet generic = Error 42\nlet another = generic\nlet check () = ignore another; Result.isOk generic")
+            [
+                yield! Cases.payloads "Result<int,string>"
+                yield "(r:Result<int,string>) = task { let! _ = Task.FromResult r in return Result.isOk r }"
+                yield
+                    "(r:Result<int,string>) = task { let! _ = Task.FromResult(r).ConfigureAwait(false) in return Result.isOk r }"
+                yield "(r:Result<int,string>) flag = let x = if flag then r else r in ignore x; Result.isOk r"
+                yield "(p:Result<int,string>) = let alias = id p in ignore alias; p"
+                yield "(p:Result<int,string>) = task { let! _ = Task.FromResult (id p) in return p }"
+                yield "(p:Result<int,string>) = let a = passthrough p in ignore a; p"
+                yield "(p:Result<int,string>) = task { let! _ = Task.Factory.StartNew(fun () -> p) in return p }"
+                yield
+                    "(p:Result<int,string>) = task { let! _ = Task.FromResult (if DateTime.Now.Hour > 12 then p else p) in return p }"
+            ]
