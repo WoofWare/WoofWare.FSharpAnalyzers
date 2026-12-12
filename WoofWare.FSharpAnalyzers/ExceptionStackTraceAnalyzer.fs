@@ -21,7 +21,8 @@ module ExceptionStackTraceAnalyzer =
     let rec private tail caught =
         function
         | Let (_, rest)
-        | Sequential (_, rest) -> tail caught rest
+        | Sequential (_, rest)
+        | TryFinally (rest, _, _, _) -> tail caught rest
         | Call (None, f, _, _, [ Value v ]) as call when
             v = caught && f.FullName = "Microsoft.FSharp.Core.Operators.raise"
             ->
@@ -36,9 +37,13 @@ module ExceptionStackTraceAnalyzer =
         let rec visit expr =
             match expr with
             | Quote _
-            | Lambda _
-            | ObjectExpr _ -> ()
-            | FastIntegerForLoop (_, _, Lambda (_, body), _, _, _) -> visit body
+            | Lambda _ -> ()
+            | ObjectExpr (_, baseCall, members, interfaces) ->
+                visit baseCall
+
+                for m in members @ List.collect snd interfaces do
+                    visit m.Body
+            | FastIntegerForLoop (first, last, Lambda (_, body), _, _, _) -> List.iter visit [ first ; last ; body ]
             | TryWith (body, _, _, caught, handler, _, _) ->
                 tail caught handler |> Option.iter warnings.Add
                 visit body
@@ -46,7 +51,7 @@ module ExceptionStackTraceAnalyzer =
             | _ -> expr.ImmediateSubExpressions |> Seq.iter visit
 
         Typed.walkBodies (fun _ _ -> visit) tree
-        List.ofSeq warnings
+        warnings |> Seq.distinctBy _.Range |> Seq.toList
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =
