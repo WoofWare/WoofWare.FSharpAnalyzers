@@ -17,4 +17,9 @@ module DiscardedAsyncWorkCases =
                 yield "() = start () |> fun t -> t.Status"
                 yield "() = start ()"
                 yield! Cases.parallelBindings "Task.FromResult (start ())"
+                yield "() = task { let t = start () in let _ = t in do! t }"
+                yield "() = task { let t = start () in let alias = t in do! t }"
+                yield "() = task { let t = start () in let alias = t in do! alias }"
+                yield "() = task { let t = §start () in let alias = t in ignore alias }"
+                yield "() = task { let! a, §b = Task.FromResult(1, start ()) in return a }"
             ]
