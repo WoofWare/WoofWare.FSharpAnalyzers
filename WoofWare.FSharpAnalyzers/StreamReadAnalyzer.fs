@@ -19,7 +19,7 @@ module StreamReadAnalyzer =
         // A custom builder can forward a Task<int> to its continuation.
         // Check that the continuation actually receives the read count.
         Discard.collectWith
-            (fun bind -> bind.DisplayName = "Bind")
+            (fun bind -> bind.DisplayName = "Bind" || bind.DisplayName = "BindReturn")
             (fun site ->
                 let call, receivesCount =
                     match site with
@@ -27,7 +27,7 @@ module StreamReadAnalyzer =
                     | Discard.Awaited (e, ty) -> e, Typed.typeName ty = Some "System.Int32"
 
                 match call with
-                | Call (_, f, _, _, _ :: _) when receivesCount ->
+                | Typed.Invocation (f, _ :: _) when receivesCount ->
                     let units =
                         match f.FullName with
                         | "System.IO.Stream.Read"
