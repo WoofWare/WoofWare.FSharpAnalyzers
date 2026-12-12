@@ -60,7 +60,12 @@ let a,b = first, second
 let stored () = ignore §a; ignore first
 let (third, fourth) = Task.Delay 1, Task.Delay 1
 let pair = third, fourth
-let usePair () = ignore third; pair"""
+let usePair () = ignore third; pair
+let storedValue = let x = Task.Delay 1 in x
+let dropped = §Task.Delay 1 |> fun _ -> 1
+let nested = let x = §Task.Delay 1 in 42
+let ignored = §Task.Delay 1 |> ignore
+let tupled = let x = Task.Delay 1 in (x, x)"""
 
         Cases.check
             DiscardedAsyncWorkAnalyzer.cliAnalyzer
@@ -82,4 +87,12 @@ let usePair () = ignore third; pair"""
                 yield "(p:Task) = task { let! _ = Task.Factory.StartNew(fun () -> p) in return p }"
                 yield
                     "(p:Task) = task { let! _ = Task.FromResult (if DateTime.Now.Hour > 12 then p else p) in return p }"
+                yield "(p:Task) = let pair = p,0 in ignore (fst pair); p"
+                yield "(p:Task) = let pair = 0,p in ignore (snd pair); p"
+                yield "(p:Task) = let pair = 0,p in ignore (pair |> snd); p"
+                yield "(p:Task) = let t = p,0 in ignore (passthrough (fst t)); p"
+                yield "(p:Task) = let t = p,0 in ignore ((fun (x,_) -> x) t); p"
+                yield "(p:Task) = task { let! _ = p |> Task.FromResult in return p }"
+                yield "() = task { let! _ = §Task.Delay 1 |> Task.FromResult in return () }"
+                yield "() = async { let! _ = §async.Return <| Task.Delay 1 in return () }"
             ]
