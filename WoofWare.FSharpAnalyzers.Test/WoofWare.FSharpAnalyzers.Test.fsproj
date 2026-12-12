@@ -9,6 +9,8 @@
     <ItemGroup>
         <Compile Include="Assembly.fs" />
         <Compile Include="ProjectOptions.fs" />
+        <Compile Include="Cases.fs" />
+        <Compile Include="Cases/*.fs" />
         <Compile Include="Tests.fs" />
         <Compile Include="FlagFactsTests.fs" />
         <Compile Include="Utils.fs" />

@@ -28,6 +28,12 @@ Use the [suppression comment](https://github.com/ionide/FSharp.Analyzers.SDK/blo
 Nevertheless, idiomatic .NET APIs let you simply *not* do that by default, which means by default your code won't be cancellable.
 This analyzer detects when you've fallen into that pit of failure.
 
+## UncheckedSemaphoreWaitAnalyzer
+
+A timed `SemaphoreSlim.Wait` or `WaitAsync` returns false on timeout. Check the boolean before entering the critical section or releasing a permit. This rule checks directly discarded synchronous results and unused results from direct task binds. It skips literal infinite timeouts and does not follow await adapters or aliases of the operation.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-SEMAPHORE-WAIT`.
+
 ## BlockingCallsAnalyzer
 
 Bans the use of blocking calls like `Async.RunSynchronously`.
