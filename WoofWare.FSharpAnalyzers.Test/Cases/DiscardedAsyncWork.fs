@@ -15,7 +15,7 @@ let other = start ()
 let unused = start ()"""
             [
                 yield "() = let _ = ValueTask (start ()) in ()"
-                yield "() = let _ = §new Task (fun () -> ()) in ()"
+                yield "() = let _ = new Task (fun () -> ()) in ()"
                 yield "() = start () |> fun t -> ignore t"
                 yield "() = start () |> fun t -> t.Status"
                 yield "() = start ()"
@@ -34,7 +34,7 @@ let unused = start ()"""
                 yield "() = ignore (Task.FromResult 42)"
                 yield "() = ignore (ValueTask<int> 1)"
                 yield "() = ignore (§Task.Run(fun () -> 1))"
-                yield "() = ignore (§new Task<int>(fun () -> 1))"
+                yield "() = ignore (new Task<int>(fun () -> 1))"
                 for builder in [ "async" ; "task" ; "backgroundTask" ] do
                     let work = $"{builder} {{ return 1 }}"
                     yield $"() = §{work} |> ignore"
@@ -107,8 +107,12 @@ let tupled = let x = Task.Delay 1 in (x, x)"""
                 yield "(p:Task) = let t = p,0 in ignore (passthrough (fst t)); p"
                 yield "(p:Task) = let t = p,0 in ignore ((fun (x,_) -> x) t); p"
                 yield "(p:Task) = task { let! _ = p |> Task.FromResult in return p }"
-                yield "() = task { let! _ = §Task.Delay 1 |> Task.FromResult in return () }"
-                yield "() = async { let! _ = async.Return <| §Task.Delay 1 in return () }"
+                yield "() = task { let! _ = Task.Delay 1 |> Task.FromResult in return () }"
+                yield "() = async { let! _ = async.Return <| Task.Delay 1 in return () }"
+                yield
+                    "() = async { let a = async { return () } in let! n = Async.Start a |> fun () -> async.Return 1 in return n }"
+                yield
+                    "() = task { let a = Task.Delay 1 in let! n = a.Wait() |> fun () -> Task.FromResult 1 in return n }"
                 yield! Cases.possibleForwards "Task"
                 for winner in [ "Result" ; "GetAwaiter().GetResult()" ] do
                     yield $"(a:Task) (b:Task) = ignore (Task.WhenAny(a,b).{winner}); Task.WhenAll(a,b)"

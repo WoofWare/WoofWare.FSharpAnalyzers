@@ -3,4 +3,3 @@ WOOF-DROPPED-ASYNC | Warning | (9,4--9,9) | Discarding an Async does not start i
 WOOF-DROPPED-ASYNC | Warning | (10,4--10,18) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
 WOOF-DROPPED-ASYNC | Warning | (14,50--14,63) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
 WOOF-DROPPED-ASYNC | Warning | (15,39--15,51) | This task is discarded. Await it or explicitly arrange to observe its completion and failures.
-WOOF-DROPPED-ASYNC | Warning | (19,21--19,44) | This task is discarded before it is started. Start it or return it to the caller.

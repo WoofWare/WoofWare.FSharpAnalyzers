@@ -15,7 +15,7 @@ module DiscardedAsyncWorkAnalyzer =
     let ShortDescription = "Detect discarded task and async constructions"
 
     // A Task-typed call may just retrieve work that another consumer owns.
-    // Require a known starter, a constructor, or a standard computation expression.
+    // Require a known starter or a standard computation expression.
     let private analyze =
         Discard.collect (
             function
@@ -28,12 +28,6 @@ module DiscardedAsyncWorkAnalyzer =
                         "This task is discarded. Await it or explicitly arrange to observe its completion and failures."
 
                 match work with
-                | NewObject (ctor, _, _) when ctor.Assembly.SimpleName = "System.Runtime" ->
-                    match Typed.typeName work.Type with
-                    | Some "System.Threading.Tasks.Task"
-                    | Some "System.Threading.Tasks.Task`1" ->
-                        warn "This task is discarded before it is started. Start it or return it to the caller."
-                    | _ -> None
                 | Call (None, f, _, _, _) when f.Assembly.SimpleName = "System.Runtime" ->
                     match f.FullName with
                     | "System.Threading.Tasks.Task.Delay"

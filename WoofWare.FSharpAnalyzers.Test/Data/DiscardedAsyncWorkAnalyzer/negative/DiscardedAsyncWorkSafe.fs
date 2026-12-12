@@ -24,3 +24,7 @@ let winner (a : Task) (b : Task) =
         let! _ = Task.WhenAny (a, b)
         return ()
     }
+
+type StartedTask (action : System.Action) as self =
+    inherit Task (action)
+    do self.Start ()
