@@ -29,15 +29,24 @@ module TimeBasedDurationAnalyzer =
     let private analyze tree =
         let warnings = ResizeArray<Message>()
 
+        let remember clocks (v : FSharpMemberOrFunctionOrValue, rhs, _) =
+            match clock rhs with
+            | Some getter when not v.IsMutable -> (v, getter) :: clocks
+            | _ -> clocks
+
         let rec walk clocks expr =
             match expr with
             | Quote _ -> ()
-            | Let ((v, rhs, _), body) ->
+            | Let (((_, rhs, _) as binding), body) ->
                 walk clocks rhs
+                walk (remember clocks binding) body
+            | LetRec (bindings, body) ->
+                let inner = List.fold remember clocks bindings
 
-                match clock rhs with
-                | Some getter when not v.IsMutable -> walk ((v, getter) :: clocks) body
-                | _ -> walk clocks body
+                for _, rhs, _ in bindings do
+                    walk inner rhs
+
+                walk inner body
             | Call (None, op, _, _, [ now ; Value start ]) when
                 op.FullName = "Microsoft.FSharp.Core.Operators.(-)"
                 || op.FullName = "Microsoft.FSharp.Core.Operators.Checked.(-)"
@@ -55,7 +64,7 @@ module TimeBasedDurationAnalyzer =
             | _ -> expr.ImmediateSubExpressions |> Seq.iter (walk clocks)
 
         Typed.walkBodies (fun _ _ -> walk []) tree
-        List.ofSeq warnings
+        warnings |> Seq.distinctBy _.Range |> Seq.toList
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =
