@@ -30,7 +30,9 @@ module UncheckedSemaphoreWaitAnalyzer =
 
             match call with
             | Typed.Invocation (f, args) when
-                f.FullName = "System.Threading.SemaphoreSlim." + name
+                f.Assembly.SimpleName = "System.Threading"
+                && not f.IsExtensionMember
+                && f.FullName = "System.Threading.SemaphoreSlim." + name
                 && Typed.typeName result = Some "System.Boolean"
                 && not (infinite args)
                 ->

@@ -150,6 +150,17 @@ module Tests =
             | Ok message -> message |> List.map _.Message
         )
 
+    [<Test>]
+    let ``discard analysis tolerates deep list literals`` () =
+        task {
+            let! options = ProjectOptions.get.Force ()
+            let items = List.replicate 2000 "1" |> String.concat "; "
+            let ctx = getContext options $"module LargeList\nlet xs = [{items}]"
+            let client = makeClient "UncheckedSemaphoreWait"
+            let! result = client.RunAnalyzers ctx
+            getMessages result |> List.isEmpty |> shouldEqual true
+        }
+
     [<TestCaseSource(nameof tests)>]
     let ``Run tests`` (testCase : TestData) =
         task {

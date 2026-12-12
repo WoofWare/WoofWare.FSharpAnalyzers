@@ -1,5 +1,6 @@
 namespace WoofWare.FSharpAnalyzers
 
+open System.Runtime.CompilerServices
 open FSharp.Analyzers.SDK
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Symbols.FSharpExprPatterns
@@ -177,7 +178,7 @@ module internal Discard =
             Some (Some factory, value)
         | _ -> None
 
-    let collectWith acceptsBind choose tree =
+    let private collectCore acceptsBind choose tree =
         let origins =
             System.Collections.Generic.Dictionary<FSharpMemberOrFunctionOrValue, Origin>()
 
@@ -194,8 +195,10 @@ module internal Discard =
         let observed =
             System.Collections.Generic.HashSet<Origin array>(HashIdentity.Reference)
 
-        let rec observe =
-            function
+        let rec observe value =
+            RuntimeHelpers.EnsureSufficientExecutionStack ()
+
+            match value with
             | Pending index -> pending.[index] <- None
             | Components items when observed.Add items -> Array.iter observe items
             | _ -> ()
@@ -215,6 +218,8 @@ module internal Discard =
         // Splicing removes one level of quotation. Only at depth zero
         // is the operand evaluated as part of the current computation.
         let rec quoted read depth (expr : FSharpExpr) =
+            RuntimeHelpers.EnsureSufficientExecutionStack ()
+
             match expr with
             | Reference v -> observe (origin v)
             | Quote body -> quoted read (depth + 1) body
@@ -244,6 +249,7 @@ module internal Discard =
         // A forwarding expression passes the caller's demand to its result.
         // All other operands are reads, except explicit discards and bindings.
         let rec visit demand (expr : FSharpExpr) =
+            RuntimeHelpers.EnsureSufficientExecutionStack ()
             let read e = visit Read e |> ignore
             let drop e = visit Forward e |> ignore
 
@@ -312,6 +318,7 @@ module internal Discard =
             | _ -> ordinary ()
 
         and bound (ty : FSharpType) work =
+            RuntimeHelpers.EnsureSufficientExecutionStack ()
             let read e = visit Read e |> ignore
 
             match work with
@@ -359,5 +366,14 @@ module internal Discard =
             tree
 
         pending |> Seq.choose id |> Seq.distinctBy _.Range |> Seq.toList
+
+    // Even a flat list literal can contain thousands of nested union
+    // constructions. A partial traversal could miss a read that cancels
+    // a warning, so abandon the entire analysis if we run out of stack.
+    let collectWith acceptsBind choose tree =
+        try
+            collectCore acceptsBind choose tree
+        with :? System.InsufficientExecutionStackException ->
+            []
 
     let collect choose tree = collectWith isBind choose tree
