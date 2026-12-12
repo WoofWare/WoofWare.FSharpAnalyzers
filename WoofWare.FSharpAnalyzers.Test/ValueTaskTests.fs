@@ -99,6 +99,13 @@ module ValueTaskTests =
                             same
                     yield "async { while true do let! _ = v.AsTask() |> Async.AwaitTask in () }", true
                     yield "let _ = async { return v.AsTask() } in v.AsTask()", false
+                    yield "let _ = async.Bind(async.Return 1, fun _ -> async.Return(v.AsTask())) in v.AsTask()", false
+                    yield "task { return! v.ConfigureAwait(v.AsTask().IsCompleted) }", true
+                    yield "task { let! _ = v in return! (false |> v.ConfigureAwait) }", true
+                    yield "[let t = task { return! v } in yield t; yield task { return! v }]", true
+                    for target in [ "Seq.toList" ; "Seq.toArray" ] do
+                        yield $"seq {{ yield task {{ return! v }}; yield task {{ return! v }} }} |> {target}", true
+                        yield $"{target} (seq {{ yield task {{ return! v }}; yield task {{ return! v }} }})", true
                     yield "let _ = v.AsTask() in (fun x y -> v.AsTask()) 1", false
                     yield "let _ = v.AsTask() in [for i in 1..3 -> ValueTask<int>(i).AsTask()]", false
                 ]
@@ -126,7 +133,7 @@ module ValueTaskTests =
 
                 line <- finish
 
-            Assert.That (cases |> List.filter snd |> List.length, Is.EqualTo 14)
+            Assert.That (cases |> List.filter snd |> List.length, Is.EqualTo 21)
 
             if failures.Count > 0 then
                 failwith (String.concat "\n" failures)

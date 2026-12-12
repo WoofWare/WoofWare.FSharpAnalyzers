@@ -96,12 +96,23 @@ module ValueTaskAwaitAnalyzer =
     let private controlBuilder =
         function
         | Some (Value v) when v.IsCompilerGenerated && v.FullType.HasTypeDefinition ->
-            coldBuilder v
-            || match v.FullType.TypeDefinition.TryFullName with
-               | Some "Microsoft.FSharp.Control.TaskBuilder"
-               | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" -> true
-               | _ -> false
+            v.FullType.TypeDefinition.TryFullName |> Option.exists builderMatches
         | _ -> false
+
+    // Only peel a lambda that is actually applied. For other expressions
+    // the ordinary traversal retains F#'s function/argument evaluation order.
+    let private (|Immediate|_|) =
+        function
+        | Application ((Lambda _ as fn), _, (_ :: _ as args)) -> Some (fn, args)
+        | Call (None, f, _, _, [ x ; (Lambda _ as fn) ]) when f.FullName = "Microsoft.FSharp.Core.Operators.(|>)" ->
+            Some (fn, [ x ])
+        | Call (None, f, _, _, [ (Lambda _ as fn) ; x ]) when f.FullName = "Microsoft.FSharp.Core.Operators.(<|)" ->
+            Some (fn, [ x ])
+        | _ -> None
+
+    let private materialises (f : FSharpMemberOrFunctionOrValue) =
+        f.FullName = "Microsoft.FSharp.Collections.Seq.toList"
+        || f.FullName = "Microsoft.FSharp.Collections.Seq.toArray"
 
     type private Uses = System.Collections.Immutable.ImmutableDictionary<FSharpMemberOrFunctionOrValue, Use>
 
@@ -148,17 +159,11 @@ module ValueTaskAwaitAnalyzer =
 
                 prefix
             | Let ((v, rhs, _), body) -> walk (bind locals v) (next uses rhs) body
-            | Application (fn, _, (_ :: _ as args)) -> invoke locals uses fn args
-            | Call (None, pipe, _, _, [ x ; fn ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)" ->
-                invoke locals uses fn [ x ]
-            | Call (None, pipe, _, _, [ fn ; x ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(<|)" ->
-                invoke locals uses fn [ x ]
-            | Call (Some (Local v), f, _, _, []) when f.CompiledName = "AsTask" -> consume locals uses v true expr.Range
-            | Call (None, f, _, _, [ xs ]) when
-                f.FullName = "Microsoft.FSharp.Collections.Seq.toList"
-                || f.FullName = "Microsoft.FSharp.Collections.Seq.toArray"
-                ->
+            | Immediate (Lambda (v, Call (None, f, _, _, [ Value p ])), [ xs ]) when v = p && materialises f ->
                 enumerate locals uses xs
+            | Immediate (fn, args) -> invoke walk locals uses fn args
+            | Call (Some (Local v), f, _, _, []) when f.CompiledName = "AsTask" -> consume locals uses v true expr.Range
+            | Call (None, f, _, _, [ xs ]) when materialises f -> enumerate locals uses xs
             | ObjectExpr (_, baseCall, members, interfaces) ->
                 for m in members @ List.collect snd interfaces do
                     walk None Uses.Empty m.Body |> ignore
@@ -169,11 +174,7 @@ module ValueTaskAwaitAnalyzer =
                 uses
             | FastIntegerForLoop (lo, hi, Lambda (v, body), _, _, _) -> walk (Some [ v ]) (next (next uses lo) hi) body
             | WhileLoop (guard, body, _) -> walk (Some []) (walk (Some []) uses guard) body
-            | Call (receiver, f, _, _, args) when
-                f.ApparentEnclosingEntity
-                |> Option.bind _.TryFullName
-                |> Option.exists builderMatches
-                ->
+            | Call (receiver, f, _, _, args) when controlBuilder receiver ->
                 // Only control-flow arguments share the caller's history.
                 // A function returned as data has its own execution scope.
                 match f.DisplayName, args with
@@ -185,7 +186,7 @@ module ValueTaskAwaitAnalyzer =
 
                     iteration (iteration uses guard) body
                 | "For", [ items ; Lambda (v, body) ] -> walk (Some [ v ]) (next uses items) body
-                | "Delay", [ Lambda (v, body) ] when controlBuilder receiver -> walk (bind locals v) uses body
+                | "Delay", [ Lambda (v, body) ] -> walk (bind locals v) uses body
                 | "Bind", [ input ; Lambda (v, body) ] -> walk (bind locals v) (awaitWork locals uses input) body
                 | "ReturnFrom", [ input ] -> awaitWork locals uses input
                 | ("BindReturn" | "Using" | "TryFinally" | "TryWith"), [ input ; Lambda (v, body) ] ->
@@ -195,7 +196,7 @@ module ValueTaskAwaitAnalyzer =
 
         // Apply exactly as many lambdas as there are arguments. The ordinary
         // lambda case isolates any remaining (partially applied) function.
-        and invoke locals uses fn args =
+        and invoke finish locals uses fn args =
             let state = (uses, args) ||> List.fold (walk locals)
 
             let rec run bound fn inputs =
@@ -204,6 +205,7 @@ module ValueTaskAwaitAnalyzer =
                     walk None Uses.Empty body |> ignore
                     state
                 | Lambda (v, body), _ :: rest -> run (bind bound v) body rest
+                | _, [] -> finish bound state fn
                 | _ -> walk bound state fn
 
             run locals fn args
@@ -212,11 +214,12 @@ module ValueTaskAwaitAnalyzer =
         // during evaluation, whereas ConfigureAwait consumes only on await.
         and awaitWork locals uses work =
             match work with
+            | Immediate (fn, args) -> invoke awaitWork locals uses fn args
             | Call (receiver, f, _, _, [ left ; right ]) when f.DisplayName = "MergeSources" && controlBuilder receiver ->
                 awaitWork locals (awaitWork locals uses left) right
             | _ ->
                 match awaited work with
-                | Some v -> consume locals uses v false work.Range
+                | Some v -> consume locals (walk locals uses work) v false work.Range
                 | None -> walk locals uses work
 
         // Follow sequence combinators only when their result is materialised.
@@ -225,6 +228,8 @@ module ValueTaskAwaitAnalyzer =
         and enumerate locals uses xs =
             match xs with
             | Coerce (_, inner) -> enumerate locals uses inner
+            | Let ((v, rhs, _), body) -> enumerate (bind locals v) (walk locals uses rhs) body
+            | Sequential (first, rest) -> enumerate locals (walk locals uses first) rest
             | Call (None, f, _, _, args) ->
                 match f.FullName, args with
                 | "Microsoft.FSharp.Core.Operators.seq", [ source ] -> enumerate locals uses source
