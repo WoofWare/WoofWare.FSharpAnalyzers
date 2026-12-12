@@ -15,3 +15,16 @@ let createTcs (x : bool option) =
                 TaskCreationOptions.None
         )
     | _ -> TaskCompletionSource<int> TaskCreationOptions.RunContinuationsAsynchronously
+
+let localFlag x b =
+    match x with
+    | Some 1 when b ->
+        TaskCompletionSource<int>(
+            let flag = b
+
+            if flag then
+                TaskCreationOptions.RunContinuationsAsynchronously
+            else
+                TaskCreationOptions.None
+        )
+    | _ -> TaskCompletionSource<int> TaskCreationOptions.RunContinuationsAsynchronously
