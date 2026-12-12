@@ -10,25 +10,25 @@ let drop () =
     let _ = save ()
 
     task {
-        let! _ = Task.FromResult (save ())
+        let! _ = Task.FromResult (Error "failed" : Result<unit, string>)
         return ()
     }
 
 let dropAsync () =
     async {
-        let! _ = async.Return (save ())
+        let! _ = async.Return (Error "failed" : Result<unit, string>)
         return ()
     }
 
 let named () =
     async {
-        let! _outcome = async.Return (save ())
+        let! _outcome = async.Return (Error "failed" : Result<unit, string>)
         return ()
     }
 
 let namedTask () =
     task {
-        let! _outcome = Task.FromResult (save ())
+        let! _outcome = Task.FromResult (Error "failed" : Result<unit, string>)
         return ()
     }
 

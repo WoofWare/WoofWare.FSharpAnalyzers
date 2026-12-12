@@ -18,18 +18,22 @@ let shared = save ()
 let other = save ()
 let unused = save ()"""
             [
-                yield "() = §save () |> fun r -> ignore r"
+                yield "() = save () |> fun r -> ignore r"
                 yield "() = save () |> fun r -> Result.isOk r"
                 yield "() = save ()"
-                yield "() = let x = §save () in ignore x"
-                yield "() = §save () |> ignore"
-                yield! Cases.parallelBindings "Task.FromResult (save ())"
+                yield "() = let x = save () in ignore x"
+                yield "() = save () |> ignore"
+                yield! Cases.parallelBindingsWith (fun mark -> $"Task.FromResult ({mark}Error 1 : Result<int,int>)")
                 yield "() = let r = Error \"oops\" in ignore r; Result.defaultValue 0 r"
                 yield "() = let r = §Error \"oops\" in ignore r; ignore r"
-                yield "() = (fun _ -> ()) (§save ())"
+                yield "() = (fun _ -> ()) (save ())"
                 yield "() = (fun r -> Result.isOk r) (save ())"
-                yield! Cases.aliases "()" "save ()"
-                yield! Cases.aliases "(p:Result<int,string>)" "p"
+                yield! Cases.aliases "()" "Error 1"
+                yield! Cases.opaqueAliases "()" "save ()"
+                yield "(p:Result<int,int>) = ignore (List.pick id [Some p]); Result.isOk p"
+                yield "(p:Result<int,int>) = ignore (Result.map id p); p"
+                yield "() = ignore (§Result.Ok 42)"
+                yield "() = task { let! _ = Task.FromResult (save ()) in return () }"
                 yield! Cases.parameters "Result<int,string>"
                 yield "(r:Result<int,string>) = ignore r; Result.isOk r"
                 for value in [ "Error 1" ; "Ok 1" ] do
@@ -40,9 +44,9 @@ let unused = save ()"""
                 yield "() = let mutable r = save () in Result.isOk r"
                 yield "() = ignore shared; Result.isOk shared"
                 yield "() = let alias = other in ignore alias; Result.isOk other"
-                yield "() = ignore §unused; ignore unused"
-                yield "() = ignore (§save ()); save ()"
-                yield! Cases.applications "save ()"
+                yield "() = ignore unused; ignore unused"
+                yield "() = ignore (save ()); save ()"
+                yield! Cases.applications "Error 1"
             ]
 
     [<Test>]
@@ -55,7 +59,7 @@ let indirect = passthrough preserved
 let checkIndirect () = ignore indirect; preserved
 let first, second = (Ok 1 : Result<int,string>), (Ok 1 : Result<int,string>)
 let a,b = first, second
-let stored () = ignore §a; ignore first
+let stored () = ignore a; ignore first
 let (third, fourth) = (Ok 1 : Result<int,string>), (Ok 1 : Result<int,string>)
 let pair = third, fourth
 let usePair () = ignore third; pair
@@ -89,7 +93,7 @@ let tupled = let x = (Error 1 : Result<int,int>) in (x, x)"""
                 yield "(p:Result<int,int>) = let t = p,0 in ignore (passthrough (fst t)); p"
                 yield "(p:Result<int,int>) = let t = p,0 in ignore ((fun (x,_) -> x) t); p"
                 yield "(p:Result<int,int>) = task { let! _ = p |> Task.FromResult in return p }"
-                yield "() = task { let! _ = §(Error 1 : Result<int,int>) |> Task.FromResult in return () }"
-                yield "() = async { let! _ = §async.Return <| (Error 1 : Result<int,int>) in return () }"
+                yield "() = task { let! _ = (§Error 1 : Result<int,int>) |> Task.FromResult in return () }"
+                yield "() = async { let! _ = async.Return <| (§Error 1 : Result<int,int>) in return () }"
                 yield! Cases.possibleForwards "Result<int,string>"
             ]

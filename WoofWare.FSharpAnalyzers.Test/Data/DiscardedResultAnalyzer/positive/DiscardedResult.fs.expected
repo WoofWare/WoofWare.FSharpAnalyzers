@@ -1,9 +1,7 @@
-WOOF-DISCARDED-RESULT | Warning | (8,4--8,11) | This Result is discarded. Handle the Error case or propagate the result.
 WOOF-DISCARDED-RESULT | Warning | (9,12--9,17) | This Result is discarded. Handle the Error case or propagate the result.
-WOOF-DISCARDED-RESULT | Warning | (10,12--10,19) | This Result is discarded. Handle the Error case or propagate the result.
-WOOF-DISCARDED-RESULT | Warning | (13,17--13,42) | This Result is discarded. Handle the Error case or propagate the result.
-WOOF-DISCARDED-RESULT | Warning | (19,17--19,39) | This Result is discarded. Handle the Error case or propagate the result.
-WOOF-DISCARDED-RESULT | Warning | (25,24--25,46) | This Result is discarded. Handle the Error case or propagate the result.
-WOOF-DISCARDED-RESULT | Warning | (31,24--31,49) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (13,34--13,48) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (19,31--19,45) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (25,38--25,52) | This Result is discarded. Handle the Error case or propagate the result.
+WOOF-DISCARDED-RESULT | Warning | (31,41--31,55) | This Result is discarded. Handle the Error case or propagate the result.
 WOOF-DISCARDED-RESULT | Warning | (36,12--36,26) | This Result is discarded. Handle the Error case or propagate the result.
 WOOF-DISCARDED-RESULT | Warning | (37,12--37,17) | This Result is discarded. Handle the Error case or propagate the result.

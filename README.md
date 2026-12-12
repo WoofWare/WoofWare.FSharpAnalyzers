@@ -18,9 +18,9 @@ If you find false negatives or false positives, please do raise GitHub issues!
 
 ## DiscardedResultAnalyzer
 
-Warns when a `Result` is ignored directly or as an unused binding after `let!`. This includes `Result<unit, _>`, where the error may be the only useful information.
+Warns when code constructs an FSharp.Core `Ok` or `Error` and discards it. For example, `Error "failed" |> ignore` warns. The rule skips parameters, published values, property reads and function calls such as `save ()`, which could return a result that another caller handles.
 
-The check follows immutable aliases within a file. Reading any alias suppresses the warning. It skips calls that might forward an existing value, including calls with a tuple input, an input of the return type or a generic input containing that type. For `let!`, it checks a `Result` returned directly by `Task.FromResult`, `async.Return` or a simple `Task.Factory.StartNew` callback. It skips opaque awaitables and adapters.
+The rule follows local immutable aliases. A read through any alias suppresses the warning. For `let!`, it looks inside `Task.FromResult`, `async.Return` and simple `Task.Factory.StartNew` callbacks when the producer is visible. It skips unknown awaitables.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-DISCARDED-RESULT`.
 
