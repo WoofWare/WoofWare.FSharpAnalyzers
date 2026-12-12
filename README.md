@@ -20,7 +20,7 @@ If you find false negatives or false positives, please do raise GitHub issues!
 
 Warns when a `Result` is ignored directly or as an unused binding after `let!`. This includes `Result<unit, _>`, where the error may be the only useful information.
 
-The check follows immutable aliases within a file. Reading any alias suppresses the warning. It skips ambiguous results such as calls that could return a same-typed input. For `let!`, it checks a `Result` returned directly by `Task.FromResult`, `async.Return` or a simple `Task.Factory.StartNew` callback. It skips opaque awaitables and adapters.
+The check follows immutable aliases within a file. Reading any alias suppresses the warning. It skips calls with tuple inputs or an input of the return type because the call might forward an existing value. For `let!`, it checks a `Result` returned directly by `Task.FromResult`, `async.Return` or a simple `Task.Factory.StartNew` callback. It skips opaque awaitables and adapters.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-DISCARDED-RESULT`.
 

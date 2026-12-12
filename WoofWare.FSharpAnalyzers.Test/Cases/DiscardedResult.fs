@@ -57,7 +57,12 @@ let a,b = first, second
 let stored () = ignore §a; ignore first
 let (third, fourth) = (Ok 1 : Result<int,string>), (Ok 1 : Result<int,string>)
 let pair = third, fourth
-let usePair () = ignore third; pair"""
+let usePair () = ignore third; pair
+let storedValue = let x = (Error 1 : Result<int,int>) in x
+let dropped = (§Error 1 : Result<int,int>) |> fun _ -> 1
+let nested = let x = (§Error 1 : Result<int,int>) in 42
+let ignored = (§Error 1 : Result<int,int>) |> ignore
+let tupled = let x = (Error 1 : Result<int,int>) in (x, x)"""
 
         Cases.check
             DiscardedResultAnalyzer.cliAnalyzer
@@ -77,4 +82,12 @@ let usePair () = ignore third; pair"""
                 yield "(p:Result<int,string>) = task { let! _ = Task.Factory.StartNew(fun () -> p) in return p }"
                 yield
                     "(p:Result<int,string>) = task { let! _ = Task.FromResult (if DateTime.Now.Hour > 12 then p else p) in return p }"
+                yield "(p:Result<int,int>) = let pair = p,0 in ignore (fst pair); p"
+                yield "(p:Result<int,int>) = let pair = 0,p in ignore (snd pair); p"
+                yield "(p:Result<int,int>) = let pair = 0,p in ignore (pair |> snd); p"
+                yield "(p:Result<int,int>) = let t = p,0 in ignore (passthrough (fst t)); p"
+                yield "(p:Result<int,int>) = let t = p,0 in ignore ((fun (x,_) -> x) t); p"
+                yield "(p:Result<int,int>) = task { let! _ = p |> Task.FromResult in return p }"
+                yield "() = task { let! _ = §(Error 1 : Result<int,int>) |> Task.FromResult in return () }"
+                yield "() = async { let! _ = §async.Return <| (Error 1 : Result<int,int>) in return () }"
             ]
