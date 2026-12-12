@@ -20,4 +20,14 @@ let gate = obj ()"""
                     yield $"flag = lock gate (fun () -> match flag with Some _ -> {work} | None -> {work})"
                     yield $"() = let x = {builder} {{ return 1 }} in lock gate (fun () -> x)"
                     yield $"() = lock gate (fun () -> fun () -> {builder} {{ return 1 }})"
+                for builder in [ "task" ; "async" ; "backgroundTask" ] do
+                    yield $"() = lock gate (fun () -> (fun _ -> 42) {builder})"
+                    yield $"(t:Task<int>) = lock gate (fun () -> (fun _ -> t) {builder})"
+                    yield $"() = lock gate (fun () -> try §{builder} {{ return 1 }} finally ())"
+
+                    yield
+                        $"() = lock gate (fun () -> try §{builder} {{ return 1 }} with _ -> §{builder} {{ return 2 }})"
+
+                    yield
+                        $"() = lock gate (fun () -> let rec go n = if n=0 then 1 else go (n-1) in §{builder} {{ return go 1 }})"
             ]

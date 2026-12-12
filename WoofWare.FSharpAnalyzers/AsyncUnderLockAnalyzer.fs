@@ -27,6 +27,7 @@ module AsyncUnderLockAnalyzer =
             let rec result expr =
                 match expr with
                 | Coerce (_, inner)
+                | TryFinally (inner, _, _, _)
                 | Sequential (_, inner) -> result inner
                 | Let ((v, rhs, _), body) ->
                     if not v.IsMutable then
@@ -39,11 +40,22 @@ module AsyncUnderLockAnalyzer =
                         locals.Remove v |> ignore
                         result rhs
                     | _ -> ()
+                | LetRec (bindings, body) ->
+                    for v, rhs, _ in bindings do
+                        if not v.IsMutable then
+                            locals.[v] <- rhs
+
+                    result body
+                | TryWith (yes, _, _, _, no, _, _)
                 | IfThenElse (_, yes, no) ->
                     result yes
                     result no
                 | DecisionTree (_, targets) -> targets |> List.iter (snd >> result)
-                | Application (Lambda (builder, _), _, [ _ ]) when builder.IsCompilerGenerated ->
+                | Application (Lambda (builder, Call (Some (Value receiver), operation, _, _, _)), _, [ _ ]) when
+                    builder.IsCompilerGenerated
+                    && receiver = builder
+                    && (operation.DisplayName = "Run" || operation.DisplayName = "Delay")
+                    ->
                     match Typed.typeName builder.FullType with
                     | Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
                     | Some "Microsoft.FSharp.Control.TaskBuilder"
