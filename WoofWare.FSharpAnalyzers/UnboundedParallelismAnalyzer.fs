@@ -22,6 +22,11 @@ module UnboundedParallelismAnalyzer =
         function
         | Coerce (_, x) -> variable x
         | Value v -> not v.IsCompilerGenerated
+        | Call (None, v, _, _, []) ->
+            v.IsModuleValueOrMember
+            && not v.IsMember
+            && not v.IsFunction
+            && not v.IsCompilerGenerated
         | _ -> false
 
     let private analyze =
