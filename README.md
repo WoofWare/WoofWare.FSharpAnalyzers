@@ -20,7 +20,7 @@ If you find false negatives or false positives, please do raise GitHub issues!
 
 Warns when code constructs an FSharp.Core `Ok` or `Error` and discards it. For example, `Error "failed" |> ignore` warns. The rule skips parameters, published values, property reads and function calls such as `save ()`, which could return a result that another caller handles.
 
-The rule follows local immutable aliases. A read through any alias suppresses the warning. For `let!`, it looks inside `Task.FromResult`, `async.Return` and simple `Task.Factory.StartNew` callbacks when the producer is visible. It skips unknown awaitables.
+The rule follows local immutable aliases. A read through any alias suppresses the warning. For `let!`, it only follows a visible payload in a direct, single-argument call to `Task.FromResult`, `async.Return` or `Task.Factory.StartNew` with a simple callback. It skips piped awaitables and conditional results.
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-DISCARDED-RESULT`.
 

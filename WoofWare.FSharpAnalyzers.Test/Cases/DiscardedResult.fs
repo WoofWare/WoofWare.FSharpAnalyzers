@@ -93,7 +93,10 @@ let tupled = let x = (Error 1 : Result<int,int>) in (x, x)"""
                 yield "(p:Result<int,int>) = let t = p,0 in ignore (passthrough (fst t)); p"
                 yield "(p:Result<int,int>) = let t = p,0 in ignore ((fun (x,_) -> x) t); p"
                 yield "(p:Result<int,int>) = task { let! _ = p |> Task.FromResult in return p }"
-                yield "() = task { let! _ = (§Error 1 : Result<int,int>) |> Task.FromResult in return () }"
-                yield "() = async { let! _ = async.Return <| (§Error 1 : Result<int,int>) in return () }"
+                yield "() = task { let! _ = (Error 1 : Result<int,int>) |> Task.FromResult in return () }"
+                yield "() = async { let! _ = async.Return <| (Error 1 : Result<int,int>) in return () }"
+                for builder, wrap in [ "task", "Task.FromResult" ; "async", "async.Return" ] do
+                    yield
+                        $"() = {builder} {{ let r = Error 1 in let! n = (Result.isError r |> ignore) |> fun () -> {wrap} 1 in return n }}"
                 yield! Cases.possibleForwards "Result<int,string>"
             ]
