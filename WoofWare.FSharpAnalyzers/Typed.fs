@@ -157,6 +157,19 @@ module internal Discard =
                 origins.[v] <- cell
                 cell
 
+        // FCS encodes reads of module values as calls. Share their
+        // identity, but never conflate two invocations or property gets.
+        let (|Reference|_|) expr =
+            match expr with
+            | Value v
+            | Application (Value v, _, []) -> Some v
+            | Call (None, v, _, _, []) when
+                origins.ContainsKey v
+                || (v.IsModuleValueOrMember && not v.IsMember && not v.IsFunction && not v.IsMutable)
+                ->
+                Some v
+            | _ -> None
+
         let propose location (cell : Origin ref) site =
             match cell.Value with
             | Unseen ->
@@ -189,7 +202,11 @@ module internal Discard =
             cell
 
         let rec bound (ty : FSharpType) work =
+            // The normal traversal has already visited the inputs.
+            // Only the final expression supplies the awaited operation.
             match work with
+            | Sequential (_, result)
+            | Let (_, result) -> bound ty result
             | Call (_, f, _, _, [ a ; b ]) when merged f && ty.IsTupleType && ty.GenericArguments.Count = 2 ->
                 ref (Components [| bound ty.GenericArguments.[0] a ; bound ty.GenericArguments.[1] b |])
             | _ -> propose None (ref Unseen) (Awaited (work, ty))
@@ -205,7 +222,7 @@ module internal Discard =
         // is the operand evaluated as part of the current computation.
         let rec quoted read depth (expr : FSharpExpr) =
             match expr with
-            | Value v -> observe (origin v)
+            | Reference v -> observe (origin v)
             | Quote body -> quoted read (depth + 1) body
             | Call (None, f, _, _, [ arg ]) when
                 f.FullName = "Microsoft.FSharp.Core.ExtraTopLevelOperators.(~%)"
@@ -213,6 +230,22 @@ module internal Discard =
                 ->
                 if depth = 1 then read arg else quoted read (depth - 1) arg
             | _ -> expr.ImmediateSubExpressions |> List.iter (quoted read depth)
+
+        // Only transfer arguments when the entire application can be
+        // paired with its formal parameters. Otherwise read all operands.
+        let (|Immediate|_|) expr =
+            let rec pair acc fn args =
+                match args, fn with
+                | [], _ -> Some (acc, fn)
+                | arg :: rest, Lambda (v, body) -> pair ((v, arg) :: acc) body rest
+                | _ -> None
+
+            match expr with
+            | Typed.Pipe (arg, (Lambda _ as fn)) ->
+                pair [] fn [ arg ] |> Option.map (fun (bindings, body) -> fn, bindings, body)
+            | Application ((Lambda _ as fn), _, (_ :: _ as args)) ->
+                pair [] fn args |> Option.map (fun (bindings, body) -> fn, bindings, body)
+            | _ -> None
 
         // A forwarding expression passes the caller's demand to its result.
         // All other operands are reads, except explicit discards and bindings.
@@ -244,8 +277,7 @@ module internal Discard =
                 | Forward _ -> finish (ref Unseen)
 
             match expr with
-            | Value v
-            | Application (Value v, _, []) ->
+            | Reference v ->
                 if v.IsMutable then
                     // A read of mutable storage may see the initial value.
                     // Do not propagate its identity past a possible write.
@@ -253,7 +285,6 @@ module internal Discard =
                     observed
                 else
                     finish (origin v)
-            | Call (None, v, _, _, []) when origins.ContainsKey v -> finish origins.[v]
             | TypeLambda (_, inner)
             | Coerce (_, inner)
             | AddressOf inner -> visit demand inner
@@ -268,15 +299,14 @@ module internal Discard =
             | Let ((v, arg, _), body) ->
                 bind v arg
                 visit demand body
-            | Typed.Pipe (arg, (Lambda (v, body) as fn))
-            | Application ((Lambda (v, body) as fn), _, [ arg ]) ->
+            | Immediate (fn, bindings, body) ->
                 // Preserve the full invocation (including the argument) for
                 // eta-expanded method groups. A source lambda has its own body.
-                match body with
-                | Call (_, f, _, _, _) when v.IsCompilerGenerated && fn.Range = body.Range && not (isIgnore f) ->
+                match expr with
+                | Typed.Applied (_, (Call (_, f, _, _, _) as call)) when fn.Range = call.Range && not (isIgnore f) ->
                     ordinary ()
                 | _ ->
-                    bind v arg
+                    bindings |> List.rev |> List.iter (fun (v, arg) -> bind v arg)
                     visit demand body
             | Call (_, f, _, _, [ arg ]) when isIgnore f ->
                 match arg with

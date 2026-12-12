@@ -134,3 +134,21 @@ module Cases =
                 yield $"(p:{ty}) = let _ = p.GetHashCode() in ({plain})"
                 yield $"(p:{ty}) (q:{ty}) = ({drop}); q"
         ]
+
+    /// All parameters referring to the same argument share its reads.
+    let applications source =
+        [
+            for count in [ 2 ; 3 ; 4 ] do
+                let names = [ for i in 1..count -> $"a{i}" ]
+                let parameters = String.concat " " names
+                let args = List.replicate count "x" |> String.concat " "
+                let drops = names |> List.map (fun name -> $"ignore {name}") |> String.concat "; "
+
+                for result in "()" :: names do
+                    let mark = if result = "()" then "§" else ""
+                    yield $"() = let x = {mark}{source} in (fun {parameters} -> {drops}; {result}) {args}"
+
+                yield
+                    $"() = (fun {parameters} -> {drops}) "
+                    + (List.replicate count $"(§{source})" |> String.concat " ")
+        ]

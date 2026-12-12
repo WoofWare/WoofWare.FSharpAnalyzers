@@ -52,4 +52,15 @@ let gate = new SemaphoreSlim(1)"""
                 yield "() = let mutable x = gate.Wait 0 in let y = x in not y"
                 yield "() = <@ %(§gate.Wait 0 |> ignore; <@ () @>) @>"
                 yield "() = <@ <@ %(gate.Wait 0 |> ignore; <@ () @>) @> @>"
+                for timeout in [ "0" ; "Timeout.Infinite" ; "Timeout.InfiniteTimeSpan" ] do
+                    let mark = if timeout = "0" then "§" else ""
+                    let args = $"({timeout}, CancellationToken.None)"
+                    yield $"() = {mark}{args} |> gate.Wait |> ignore"
+                    yield $"() = ignore ({mark}{args} |> gate.Wait)"
+                    yield $"() = task {{ let! _ = {mark}{args} |> gate.WaitAsync in return () }}"
+
+                    for before in [ "ignore 1; " ; "let x = 2 in ignore x; " ] do
+                        yield $"() = task {{ let! _ = ({before}{mark}gate.WaitAsync {args}) in return () }}"
+                        yield $"() = task {{ let! acquired = ({before}gate.WaitAsync {args}) in return acquired }}"
+                yield! Cases.applications "gate.Wait 0"
             ]
