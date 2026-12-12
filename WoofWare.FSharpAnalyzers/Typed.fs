@@ -16,9 +16,15 @@ module internal Typed =
 
     let (|Pipe|_|) =
         function
-        | Call (None, pipe, _, _, [ input ; fn ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)" ->
+        | Call (None, pipe, _, _, [ input ; fn ]) when
+            pipe.Assembly.SimpleName = "FSharp.Core"
+            && pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)"
+            ->
             Some (input, fn)
-        | Call (None, pipe, _, _, [ fn ; input ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(<|)" ->
+        | Call (None, pipe, _, _, [ fn ; input ]) when
+            pipe.Assembly.SimpleName = "FSharp.Core"
+            && pipe.FullName = "Microsoft.FSharp.Core.Operators.(<|)"
+            ->
             Some (input, fn)
         | _ -> None
 
@@ -114,31 +120,32 @@ module internal Discard =
         | _ -> None
 
     let private isIgnore (v : FSharpMemberOrFunctionOrValue) =
-        v.FullName = "Microsoft.FSharp.Core.Operators.ignore"
+        v.Assembly.SimpleName = "FSharp.Core"
+        && v.FullName = "Microsoft.FSharp.Core.Operators.ignore"
 
     let private isBind (v : FSharpMemberOrFunctionOrValue) =
-        v.DisplayName = "Bind"
+        v.Assembly.SimpleName = "FSharp.Core"
+        && v.DisplayName = "Bind"
         && match v.ApparentEnclosingEntity |> Option.bind _.TryFullName with
            | Some "Microsoft.FSharp.Control.TaskBuilderBase"
            | Some "Microsoft.FSharp.Control.AsyncBuilder"
            | Some "Microsoft.FSharp.Control.FSharpAsyncBuilder" -> true
            | _ -> false
 
-    // A cell represents one value, not one occurrence of a symbol. A
-    // parameter starts unseen. Its first transfer may propose a diagnostic,
-    // but a read (even an earlier one) permanently rules that out.
+    // Only a recognised operation can introduce a diagnostic. References
+    // and projections can carry it or cancel it, never introduce one.
     type private Origin =
-        | Unseen
+        | Opaque
         | Pending of index : int
-        | Observed
-        | Components of Origin ref array
+        | Components of Origin array
 
     type private Demand =
         | Read
-        | Forward of FSharp.Compiler.Text.range option
+        | Forward
 
     let private merged (f : FSharpMemberOrFunctionOrValue) =
-        f.DisplayName = "MergeSources"
+        f.Assembly.SimpleName = "FSharp.Core"
+        && f.DisplayName = "MergeSources"
         && match f.ApparentEnclosingEntity |> Option.bind _.TryFullName with
            | Some "Microsoft.FSharp.Control.TaskBuilder"
            | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder"
@@ -150,124 +157,58 @@ module internal Discard =
     // over work whose result is observed elsewhere.
     let private (|Payload|_|) expr =
         match expr with
-        | Typed.ResolvedCall (None, f, [ value ]) when f.FullName = "System.Threading.Tasks.Task.FromResult" ->
+        | Typed.ResolvedCall (None, f, [ value ]) when
+            f.Assembly.SimpleName = "System.Runtime"
+            && f.FullName = "System.Threading.Tasks.Task.FromResult"
+            ->
             Some (None, value)
         | Typed.ResolvedCall (Some receiver, f, [ value ]) when
-            f.DisplayName = "Return"
+            f.Assembly.SimpleName = "FSharp.Core"
+            && f.DisplayName = "Return"
             && Typed.typeName receiver.Type = Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
             ->
             Some (Some receiver, value)
         | Typed.ResolvedCall (Some factory, f, [ NewDelegate (_, Lambda (_, value)) ]) when
-            f.FullName = "System.Threading.Tasks.TaskFactory.StartNew"
+            f.Assembly.SimpleName = "System.Runtime"
+            && f.FullName = "System.Threading.Tasks.TaskFactory.StartNew"
             ->
             Some (Some factory, value)
         | _ -> None
 
-    // An operation rule recognises a particular call. A value rule only
-    // knows its type, and needs evidence that it can assign an identity.
-    type private Rule =
-        | Operation of (Site -> Message option)
-        | ValueRule of (FSharpExpr -> FSharpType -> Message option)
-
-    // A partially applied function can carry an earlier argument into a
-    // pipe. Check both the original inputs and the reconstructed call.
-    // Decline to classify projections from tuples and generic containers.
-    let private mayForward (expr : FSharpExpr) inputs =
-        let output = expr.Type.StripAbbreviations ()
-
-        let carries (input : FSharpExpr) =
-            let ty = input.Type.StripAbbreviations ()
-
-            ty = output
-            || ty.IsTupleType
-            || (ty.HasTypeDefinition
-                && not ty.IsFunctionType
-                && ty.GenericArguments
-                   |> Seq.exists (fun arg -> arg.StripAbbreviations () = output))
-
-        List.exists carries inputs
-        || match expr with
-           | Typed.AppliedCall (receiver, _, args) -> Option.exists carries receiver || List.exists carries args
-           | Typed.Pipe _ -> true
-           | _ -> false
-
-    let private collectUsing acceptsBind rule tree =
-        let choose site =
-            match rule, site with
-            | Operation check, _ -> check site
-            | ValueRule check, Direct e -> check e e.Type
-            | ValueRule _, Awaited _ -> None
-
+    let collectWith acceptsBind choose tree =
         let origins =
-            System.Collections.Generic.Dictionary<FSharpMemberOrFunctionOrValue, Origin ref>()
+            System.Collections.Generic.Dictionary<FSharpMemberOrFunctionOrValue, Origin>()
 
-        // Every proposal has a stable slot. Cancelling it must not
-        // accidentally resurrect it if the same value is dropped later.
         let pending = ResizeArray<Message option>()
-        let observed = ref Observed
 
-        let rec observe (cell : Origin ref) =
-            let state = cell.Value
-            cell.Value <- Observed
+        let propose site =
+            match choose site with
+            | None -> Opaque
+            | Some message ->
+                pending.Add (Some message)
+                Pending (pending.Count - 1)
 
-            match state with
+        // A tuple can occur in many other tuples. Visit its children once.
+        let observed =
+            System.Collections.Generic.HashSet<Origin array>(HashIdentity.Reference)
+
+        let rec observe =
+            function
             | Pending index -> pending.[index] <- None
-            | Components children -> Array.iter observe children
-            | Observed
-            | Unseen -> ()
-
-        let origin (v : FSharpMemberOrFunctionOrValue) =
-            match origins.TryGetValue v with
-            | true, cell -> cell
-            | _ ->
-                let cell = ref Unseen
-                origins.[v] <- cell
-                cell
-
-        // FCS encodes reads of module values as calls. Share their
-        // identity, but never conflate two invocations or property gets.
-        let (|Reference|_|) expr =
-            match expr with
-            | Value v
-            | Application (Value v, _, []) -> Some v
-            | Call (None, v, _, _, []) when
-                origins.ContainsKey v
-                || (v.IsModuleValueOrMember && not v.IsMember && not v.IsFunction && not v.IsMutable)
-                ->
-                Some v
-            | _ -> None
-
-        let propose location (cell : Origin ref) site =
-            match cell.Value with
-            | Unseen ->
-                match choose site with
-                | Some (message : Message) ->
-                    cell.Value <- Pending pending.Count
-
-                    pending.Add (
-                        Some
-                            { message with
-                                Range = defaultArg location message.Range
-                            }
-                    )
-                | None ->
-                    // The rule has already classified this value. An alias
-                    // cannot turn an excluded await into a direct discard.
-                    cell.Value <-
-                        match site with
-                        | Direct e when e.Type.IsTupleType ->
-                            Components (Array.init e.Type.GenericArguments.Count (fun _ -> ref Unseen))
-                        | _ -> Observed
+            | Components items when observed.Add items -> Array.iter observe items
             | _ -> ()
 
-            cell
+        let origin v =
+            match origins.TryGetValue v with
+            | true, value -> value
+            | _ -> Opaque
 
-        let project index (cell : Origin ref) =
-            match cell.Value with
-            | Components items when index >= 0 && index < items.Length -> items.[index]
-            | _ ->
-                observe cell
-                observed
+        let (|Reference|_|) =
+            function
+            | Value v
+            | Application (Value v, _, []) -> Some v
+            | Call (None, v, _, _, []) when origins.ContainsKey v -> Some v
+            | _ -> None
 
         // Splicing removes one level of quotation. Only at depth zero
         // is the operand evaluated as part of the current computation.
@@ -302,60 +243,46 @@ module internal Discard =
         // All other operands are reads, except explicit discards and bindings.
         let rec visit demand (expr : FSharpExpr) =
             let read e = visit Read e |> ignore
-            let drop e = visit (Forward None) e |> ignore
+            let drop e = visit Forward e |> ignore
 
             let bind (v : FSharpMemberOrFunctionOrValue) arg =
-                origins.[v] <- visit (Forward (Some v.DeclarationLocation)) arg
+                if v.IsMutable then
+                    read arg
+                else
+                    origins.[v] <- visit Forward arg
 
-            let finish cell =
+            let finish value =
                 match demand with
                 | Read ->
-                    observe cell
-                    observed
-                | Forward location ->
-                    let at =
-                        match expr with
-                        | TupleGet _ -> location
-                        | _ -> None
-
-                    propose at cell (Direct expr)
+                    observe value
+                    Opaque
+                | Forward -> value
 
             let ordinary () =
-                let inputs = expr.ImmediateSubExpressions
-                inputs |> List.iter read
+                expr.ImmediateSubExpressions |> List.iter read
 
-                // A call may simply return an input of the same type. Treat
-                // such results and control-flow joins as opaque. Classifying
-                // them as independent can warn for an already handled value.
                 match demand, expr with
-                | Read, _ -> observed
-                | _, (NewObject _ | NewUnionCase _ | DefaultValue _) -> finish (ref Unseen)
-                | _, (Call _ | Application _) ->
-                    match rule with
-                    | ValueRule _ when mayForward expr inputs -> observed
-                    | _ -> finish (ref Unseen)
-                | _ -> observed
+                | Forward, (NewObject _ | NewUnionCase _ | Call _ | Application _) -> propose (Direct expr)
+                | _ -> Opaque
 
             match expr with
-            | Reference v ->
-                if v.IsMutable then
-                    // A read of mutable storage may see the initial value.
-                    // Do not propagate its identity past a possible write.
-                    observe (origin v)
-                    observed
-                else
-                    finish (origin v)
+            | Reference v -> finish (origin v)
             | TypeLambda (_, inner)
             | Coerce (_, inner)
             | AddressOf inner -> visit demand inner
             | Quote body ->
                 quoted read 1 body
-                observed
+                Opaque
             | NewTuple (_, items) ->
                 match demand with
                 | Read -> ordinary ()
-                | Forward _ -> ref (Components (items |> List.map (visit (Forward None)) |> List.toArray))
-            | TupleGet (_, i, tuple) -> visit (Forward None) tuple |> project i |> finish
+                | Forward -> Components (items |> List.map (visit Forward) |> List.toArray)
+            | TupleGet (_, i, tuple) ->
+                match visit Forward tuple with
+                | Components items when i >= 0 && i < items.Length -> finish items.[i]
+                | other ->
+                    observe other
+                    Opaque
             | Let ((v, arg, _), body) ->
                 bind v arg
                 visit demand body
@@ -368,19 +295,17 @@ module internal Discard =
                 | _ ->
                     bindings |> List.rev |> List.iter (fun (v, arg) -> bind v arg)
                     visit demand body
-            | Call (_, f, _, _, [ arg ]) when isIgnore f ->
-                match arg with
-                | Value v when expr.Range = arg.Range && not (origins.ContainsKey v) -> ()
-                | _ -> drop arg
-
-                observed
+            | Call (None, f, _, _, [ arg ]) when isIgnore f ->
+                drop arg
+                Opaque
             | Sequential (first, last) ->
                 drop first
                 visit demand last
-            | Call (_, bind, _, _, [ work ; Lambda (v, body) ]) when acceptsBind bind ->
+            | Call (receiver, bind, _, _, [ work ; Lambda (v, body) ]) when acceptsBind bind ->
+                Option.iter read receiver
                 origins.[v] <- bound v.FullType work
                 read body
-                observed
+                Opaque
             | _ -> ordinary ()
 
         and bound (ty : FSharpType) work =
@@ -388,50 +313,30 @@ module internal Discard =
 
             match work with
             | Sequential (first, result) ->
-                visit (Forward None) first |> ignore
+                visit Forward first |> ignore
                 bound ty result
             | Let ((v, rhs, _), result) ->
-                origins.[v] <- visit (Forward (Some v.DeclarationLocation)) rhs
+                if v.IsMutable then
+                    read rhs
+                else
+                    origins.[v] <- visit Forward rhs
+
                 bound ty result
-            | Call (_, f, _, _, [ a ; b ]) when merged f && ty.IsTupleType && ty.GenericArguments.Count = 2 ->
-                ref (Components [| bound ty.GenericArguments.[0] a ; bound ty.GenericArguments.[1] b |])
+            | Call (receiver, f, _, _, [ a ; b ]) when merged f && ty.IsTupleType && ty.GenericArguments.Count = 2 ->
+                Option.iter read receiver
+                Components [| bound ty.GenericArguments.[0] a ; bound ty.GenericArguments.[1] b |]
             | Payload (receiver, value) ->
                 Option.iter read receiver
-
-                match rule with
-                | Operation _ -> visit (Forward None) value
-                | ValueRule _ -> propose (Some work.Range) (store value) (Direct value)
+                visit Forward value
             | _ ->
                 read work
-                propose None (ref Unseen) (Awaited (work, ty))
-
-        // Evaluate the initializer normally. Withdraw only newly proposed
-        // diagnostics for values that escape through its result. Earlier
-        // discards and unrelated unused locals retain their own sites.
-        and store expr =
-            let first = pending.Count
-            let result = visit (Forward None) expr
-
-            if first < pending.Count then
-                let seen = System.Collections.Generic.HashSet<Origin ref>(HashIdentity.Reference)
-
-                let rec publish (cell : Origin ref) =
-                    match cell.Value with
-                    | Pending index when index >= first ->
-                        pending.[index] <- None
-                        cell.Value <- Unseen
-                    | Components children when seen.Add cell -> Array.iter publish children
-                    | _ -> ()
-
-                publish result
-
-            result
+                propose (Awaited (work, ty))
 
         // A module pattern may produce several declarations for the same
         // source pattern. FCS can hide the read of a struct behind a copy,
         // so a second declaration is itself evidence that the input was used.
         let patterns =
-            System.Collections.Generic.Dictionary<FSharp.Compiler.Text.range, Origin ref>()
+            System.Collections.Generic.Dictionary<FSharp.Compiler.Text.range, Origin>()
 
         Typed.walkBodies
             (fun enclosing _ body ->
@@ -446,28 +351,22 @@ module internal Discard =
                     ->
                     read baseCall
                     read rest
-                | None, _ -> visit (Forward None) body |> ignore
+                | None, _ -> visit Forward body |> ignore
                 | Some v, _ when v.IsCompilerGenerated && not v.IsMember ->
                     match patterns.TryGetValue v.DeclarationLocation with
                     | true, input ->
                         observe input
                         read body
                     | _ ->
-                        let input = propose None (store body) (Direct body)
+                        let input = visit Forward body
                         origins.[v] <- input
                         patterns.[v.DeclarationLocation] <- input
-                | Some v, _ when v.IsModuleValueOrMember && not v.IsMember && not v.IsFunction && not v.IsMutable ->
-                    origins.[v] <- store body
+                // A named module binding is published. Its callers may
+                // observe the value outside this file.
                 | _ -> read body
             )
             tree
 
         pending |> Seq.choose id |> Seq.distinctBy _.Range |> Seq.toList
 
-    let collectWith acceptsBind choose tree =
-        collectUsing acceptsBind (Operation choose) tree
-
     let collect choose tree = collectWith isBind choose tree
-
-    let collectValues choose tree =
-        collectUsing isBind (ValueRule choose) tree

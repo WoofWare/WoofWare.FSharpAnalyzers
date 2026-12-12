@@ -76,7 +76,7 @@ module Cases =
 
     /// Each input is either read, dropped by name, or dropped by wildcard.
     /// Vary the position independently of the compiler's tuple nesting.
-    let parallelBindings work =
+    let parallelBindingsWith work =
         [
             for count in [ 2 ; 3 ; 4 ] do
                 for used in 0 .. (1 <<< count) - 1 do
@@ -87,7 +87,7 @@ module Cases =
                                 let read = used &&& (1 <<< i) <> 0
                                 let name = if read || i % 2 = 0 then $"x{i}" else "_"
                                 let mark = if read then "" else "§"
-                                yield $"    {keyword} {name} = {mark}{work}"
+                                yield $"    {keyword} {name} = {work mark}"
                         ]
 
                     let results =
@@ -101,9 +101,12 @@ module Cases =
                     yield String.concat "\n" ([ "() = task {" ] @ bindings @ [ $"    return ({results})" ; "  }" ])
         ]
 
+    let parallelBindings work =
+        parallelBindingsWith (fun mark -> mark + work)
+
     /// A read of any name observes the value. With no reads, report its
     /// first binding exactly once, however many times aliases are discarded.
-    let aliases parameters source =
+    let private aliasCases diagnostic parameters source =
         [
             for forward in
                 [
@@ -115,23 +118,26 @@ module Cases =
                 ] do
                 for drop in [ "ignore y" ; "let _ = y in ()" ; "y |> fun _ -> ()" ] do
                     for read in [ "()" ; "x" ; "y" ] do
-                        let mark = if read = "()" then "§" else ""
+                        let mark = if read = "()" then diagnostic else ""
 
                         yield
                             $"{parameters} = let x = {mark}{source} in let y = {forward} in ({drop}); ignore x; {read}"
         ]
 
-    /// A parameter can be read before or after its first discard. An unused
-    /// parameter on its own is outside the rule.
+    let aliases parameters source = aliasCases "§" parameters source
+
+    let opaqueAliases parameters source = aliasCases "" parameters source
+
+    /// A caller may retain a parameter even if the callee never reads it.
     let parameters ty =
         [
+            yield! opaqueAliases $"(p:{ty})" "p"
             yield $"(p:{ty}) = ()"
-            for drop in [ "ignore §p" ; "let _ = §p in ()" ; "§p |> fun _ -> ()" ] do
-                let plain = drop.Replace ("§", "")
+            for drop in [ "ignore p" ; "let _ = p in ()" ; "p |> fun _ -> ()" ] do
                 yield $"(p:{ty}) = ({drop}); ignore p"
-                yield $"(p:{ty}) = ({plain}); p"
-                yield $"(p:{ty}) = let x = p in ({plain}); x"
-                yield $"(p:{ty}) = let _ = p.GetHashCode() in ({plain})"
+                yield $"(p:{ty}) = ({drop}); p"
+                yield $"(p:{ty}) = let x = p in ({drop}); x"
+                yield $"(p:{ty}) = let _ = p.GetHashCode() in ({drop})"
                 yield $"(p:{ty}) (q:{ty}) = ({drop}); q"
         ]
 
@@ -154,14 +160,13 @@ module Cases =
         ]
 
     /// All these modules expose one value under three names and a second,
-    /// independent value. Only an explicit discard can start a diagnostic.
+    /// independent value. All are published and may have external readers.
     let moduleAliases source =
         [
             for alias in [ "x" ; "let a = x in a" ; "x |> fun a -> a" ; "let _, a = 1, x in a" ] do
                 for drop in [ "x" ; "y" ; "z" ] do
                     for read in [ "x" ; "y" ; "z" ; "independent" ] do
                         for before in [ true ; false ] do
-                            let mark = if read = "independent" then "§" else ""
                             let handle = $"    let handle () = {read}"
 
                             yield
@@ -172,7 +177,7 @@ module Cases =
                                     $"    let independent = {source}"
                                     if before then
                                         handle
-                                    $"    let drop () = ignore {mark}{drop}; ignore z"
+                                    $"    let drop () = ignore {drop}; ignore z"
                                     if not before then
                                         handle
                                 ]
@@ -189,8 +194,8 @@ module Cases =
                     let work = $"{wrap} {value}"
                     yield $"(p:{ty}) = {builder} {{ let! _ = {work} in return p }}"
                     yield $"(p:{ty}) = {builder} {{ let! a = {work} in ignore p; return a }}"
-                    yield $"(p:{ty}) = {builder} {{ let! _ = §{work} in return () }}"
-                    yield $"(p:{ty}) = {builder} {{ let! _ = §{work} in let! _ = {work} in return () }}"
+                    yield $"(p:{ty}) = {builder} {{ let! _ = {work} in return () }}"
+                    yield $"(p:{ty}) = {builder} {{ let! _ = {work} in let! _ = {work} in return () }}"
                     yield $"(p:{ty}) = {builder} {{ let! _ = {work} in let! a = {work} in return a }}"
         ]
 
@@ -201,6 +206,10 @@ module Cases =
         [
             for call in
                 [
+                    "let get = keep p in get 1"
+                    "let get () = p in get ()"
+                    "List.pick id [Some p]"
+                    "List.exactlyOne [[p]] |> List.head"
                     "keep p 1"
                     "1 |> keep p"
                     "keep p <| 1"
@@ -211,6 +220,7 @@ module Cases =
                     "Task.FromResult(p).Result"
                     "Task.FromResult(p).GetAwaiter().GetResult()"
                 ] do
+                yield $"(p:{ty}) = ignore ({call})"
                 yield $"(p:{ty}) = ignore ({call}); p"
                 yield $"(p:{ty}) = let alias = {call} in ignore alias; p"
                 yield $"(p:{ty}) = task {{ let! _ = Task.FromResult ({call}) in return p }}"
