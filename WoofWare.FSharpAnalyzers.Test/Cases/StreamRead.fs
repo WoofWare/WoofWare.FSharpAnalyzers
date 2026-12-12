@@ -20,4 +20,6 @@ let builder = Builder ()"""
                     yield $"{arg} = s.Read(buf,0,1) |> fun n -> n+1"
                     yield $"{arg} = builder {{ let! _ = §s.ReadAsync(buf,0,1) in return () }}"
                     yield $"{arg} = builder {{ let! n = s.ReadAsync(buf,0,1) in return n }}"
+                yield "(s:Stream) buf = §s.Read(buf,0,1) |> fun _ -> ignore (s.ReadByte())"
+                yield "(s:TextReader) buf = §s.Read(buf,0,1) |> fun _ -> ignore (s.Read())"
             ]
