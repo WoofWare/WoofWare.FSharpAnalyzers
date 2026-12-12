@@ -12,6 +12,7 @@
         <Compile Include="Cases.fs" />
         <Compile Include="Cases/*.fs" />
         <Compile Include="Tests.fs" />
+        <Compile Include="ValueTaskTests.fs" />
         <Compile Include="FlagFactsTests.fs" />
         <Compile Include="Utils.fs" />
     </ItemGroup>
