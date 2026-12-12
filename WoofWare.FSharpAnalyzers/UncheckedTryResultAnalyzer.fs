@@ -36,20 +36,27 @@ module UncheckedTryResultAnalyzer =
     // F# packages the call and its out argument into a tuple. Require the same
     // local to be passed by address and returned as the second component.
     let private check expr =
+        let rec receiver =
+            function
+            | Let ((v, _, _), body) when v.IsCompilerGenerated -> receiver body
+            | call -> call
+
         let value =
             match expr with
-            | Call (None, pipe, _, _, [ _ ; Lambda (_, body) ]) when
-                pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)"
-                ->
-                body
+            | Typed.Applied (_, body) -> body
             | _ -> expr
 
         match value with
-        | Let ((output, DefaultValue _, _), NewTuple (_, [ Call (_, f, _, _, args) as call ; Value value ])) when
-            value = output && known f
-            ->
-            match List.tryLast args with
-            | Some (AddressOf (Value v)) when v = output ->
+        | Let ((output, DefaultValue _, _), NewTuple (_, [ first ; Value value ])) when value = output ->
+            match receiver first with
+            | Call (_, f, _, _, args) as call when
+                known f
+                && (
+                    match List.tryLast args with
+                    | Some (AddressOf (Value v)) -> v = output
+                    | _ -> false
+                )
+                ->
                 Some (
                     Typed.warning
                         Name
