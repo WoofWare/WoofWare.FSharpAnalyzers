@@ -28,6 +28,7 @@
     <Compile Include="Ternary.fs" />
     <Compile Include="Typed.fs" />
     <Compile Include="UncheckedSemaphoreWaitAnalyzer.fs" />
+    <Compile Include="UnboundedChannelAnalyzer.fs" />
     <Compile Include="BoolFormula.fs" />
     <Compile Include="EnumFlags.fs" />
     <Compile Include="BlockingCallsAnalyzer.fs" />
