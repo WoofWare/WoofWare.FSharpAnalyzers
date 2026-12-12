@@ -64,3 +64,15 @@ let gate = new SemaphoreSlim(1)"""
                         yield $"() = task {{ let! acquired = ({before}gate.WaitAsync {args}) in return acquired }}"
                 yield! Cases.applications "gate.Wait 0"
             ]
+
+    [<Test>]
+    let ``a completed task preserves the identity of the acquisition result`` () =
+        Cases.check
+            UncheckedSemaphoreWaitAnalyzer.cliAnalyzer
+            "let gate = new SemaphoreSlim(1)\nlet a,b = gate.Wait 0, gate.Wait 0"
+            [
+                for builder, wrap in [ "task", "Task.FromResult" ; "async", "async.Return" ] do
+                    yield $"() = {builder} {{ let ok = §gate.Wait 0 in let! _ = {wrap} ok in return () }}"
+                    yield $"() = {builder} {{ let ok = gate.Wait 0 in let! _ = {wrap} ok in return ok }}"
+                    yield $"() = {builder} {{ let ok = gate.Wait 0 in let! result = {wrap} ok in return result }}"
+            ]

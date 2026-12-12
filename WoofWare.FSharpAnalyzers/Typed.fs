@@ -130,7 +130,10 @@ module internal Discard =
             Array.iter observe children
         | _ -> cell.Value <- Observed
 
+    // Storing a value under a module name or inside a returned payload
+    // neither observes it nor justifies a diagnostic at the storage site.
     type private Demand =
+        | Store
         | Read
         | Forward of FSharp.Compiler.Text.range option
 
@@ -142,7 +145,37 @@ module internal Discard =
            | Some "Microsoft.FSharp.Control.TaskBuilderBase" -> true
            | _ -> false
 
-    let collectWith acceptsBind choose tree =
+    // Only follow an awaited payload when the expression that supplies
+    // it is visible. In particular an arbitrary awaitable may be an adapter
+    // over work whose result is observed elsewhere.
+    let private (|Payload|_|) expr =
+        match expr with
+        | Call (None, f, _, _, [ value ]) when f.FullName = "System.Threading.Tasks.Task.FromResult" ->
+            Some (None, value)
+        | Call (Some receiver, f, _, _, [ value ]) when
+            f.DisplayName = "Return"
+            && Typed.typeName receiver.Type = Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
+            ->
+            Some (Some receiver, value)
+        | Call (Some factory, f, _, _, [ NewDelegate (_, Lambda (_, value)) ]) when
+            f.FullName = "System.Threading.Tasks.TaskFactory.StartNew"
+            ->
+            Some (Some factory, value)
+        | _ -> None
+
+    // An operation rule recognises a particular call. A value rule only
+    // knows its type, and needs evidence that it can assign an identity.
+    type private Rule =
+        | Operation of (Site -> Message option)
+        | ValueRule of (FSharpExpr -> FSharpType -> Message option)
+
+    let private collectUsing acceptsBind rule tree =
+        let choose site =
+            match rule, site with
+            | Operation check, _ -> check site
+            | ValueRule check, Direct e -> check e e.Type
+            | ValueRule _, Awaited _ -> None
+
         let origins =
             System.Collections.Generic.Dictionary<FSharpMemberOrFunctionOrValue, Origin ref>()
 
@@ -185,31 +218,14 @@ module internal Discard =
                 | None ->
                     // The rule has already classified this value. An alias
                     // cannot turn an excluded await into a direct discard.
-                    let ty =
-                        match site with
-                        | Direct e -> e.Type
-                        | Awaited (_, ty) -> ty
-
-                    let ty = ty.StripAbbreviations ()
-
                     cell.Value <-
-                        if ty.IsTupleType then
-                            Components (Array.init ty.GenericArguments.Count (fun _ -> ref Unseen))
-                        else
-                            Observed
+                        match site with
+                        | Direct e when e.Type.IsTupleType ->
+                            Components (Array.init e.Type.GenericArguments.Count (fun _ -> ref Unseen))
+                        | _ -> Observed
             | _ -> ()
 
             cell
-
-        let rec bound (ty : FSharpType) work =
-            // The normal traversal has already visited the inputs.
-            // Only the final expression supplies the awaited operation.
-            match work with
-            | Sequential (_, result)
-            | Let (_, result) -> bound ty result
-            | Call (_, f, _, _, [ a ; b ]) when merged f && ty.IsTupleType && ty.GenericArguments.Count = 2 ->
-                ref (Components [| bound ty.GenericArguments.[0] a ; bound ty.GenericArguments.[1] b |])
-            | _ -> propose None (ref Unseen) (Awaited (work, ty))
 
         let project index (cell : Origin ref) =
             match cell.Value with
@@ -254,10 +270,16 @@ module internal Discard =
             let drop e = visit (Forward None) e |> ignore
 
             let bind (v : FSharpMemberOrFunctionOrValue) arg =
-                origins.[v] <- visit (Forward (Some v.DeclarationLocation)) arg
+                let input =
+                    match demand with
+                    | Store -> Store
+                    | _ -> Forward (Some v.DeclarationLocation)
+
+                origins.[v] <- visit input arg
 
             let finish cell =
                 match demand with
+                | Store -> cell
                 | Read ->
                     observe cell
                     observed
@@ -270,11 +292,20 @@ module internal Discard =
                     propose at cell (Direct expr)
 
             let ordinary () =
-                expr.ImmediateSubExpressions |> List.iter read
+                let inputs = expr.ImmediateSubExpressions
+                inputs |> List.iter read
 
-                match demand with
-                | Read -> observed
-                | Forward _ -> finish (ref Unseen)
+                // A call may simply return an input of the same type. Treat
+                // such results and control-flow joins as opaque. Classifying
+                // them as independent can warn for an already handled value.
+                match demand, expr with
+                | Read, _ -> observed
+                | _, (NewObject _ | NewUnionCase _ | DefaultValue _) -> finish (ref Unseen)
+                | _, (Call _ | Application _) ->
+                    match rule with
+                    | ValueRule _ when inputs |> List.exists (fun e -> e.Type = expr.Type) -> observed
+                    | _ -> finish (ref Unseen)
+                | _ -> observed
 
             match expr with
             | Reference v ->
@@ -294,8 +325,15 @@ module internal Discard =
             | NewTuple (_, items) ->
                 match demand with
                 | Read -> ordinary ()
-                | Forward _ -> ref (Components (items |> List.map (visit (Forward None)) |> List.toArray))
-            | TupleGet (_, i, tuple) -> visit (Forward None) tuple |> project i |> finish
+                | Store
+                | Forward _ -> ref (Components (items |> List.map (visit demand) |> List.toArray))
+            | TupleGet (_, i, tuple) ->
+                let input =
+                    match demand with
+                    | Store -> Store
+                    | _ -> Forward None
+
+                visit input tuple |> project i |> finish
             | Let ((v, arg, _), body) ->
                 bind v arg
                 visit demand body
@@ -318,11 +356,29 @@ module internal Discard =
                 drop first
                 visit demand last
             | Call (_, bind, _, _, [ work ; Lambda (v, body) ]) when acceptsBind bind ->
-                read work
                 origins.[v] <- bound v.FullType work
                 read body
                 observed
             | _ -> ordinary ()
+
+        and bound (ty : FSharpType) work =
+            let read e = visit Read e |> ignore
+
+            match work with
+            | Sequential (first, result) ->
+                visit (Forward None) first |> ignore
+                bound ty result
+            | Let ((v, rhs, _), result) ->
+                origins.[v] <- visit (Forward (Some v.DeclarationLocation)) rhs
+                bound ty result
+            | Call (_, f, _, _, [ a ; b ]) when merged f && ty.IsTupleType && ty.GenericArguments.Count = 2 ->
+                ref (Components [| bound ty.GenericArguments.[0] a ; bound ty.GenericArguments.[1] b |])
+            | Payload (receiver, value) ->
+                Option.iter read receiver
+                propose (Some work.Range) (visit Store value) (Direct value)
+            | _ ->
+                read work
+                propose None (ref Unseen) (Awaited (work, ty))
 
         // A module pattern may produce several declarations for the same
         // source pattern. FCS can hide the read of a struct behind a copy,
@@ -350,9 +406,11 @@ module internal Discard =
                         observe input
                         read body
                     | _ ->
-                        let input = visit (Forward None) body
+                        let input = propose None (visit Store body) (Direct body)
                         origins.[v] <- input
                         patterns.[v.DeclarationLocation] <- input
+                | Some v, _ when v.IsModuleValueOrMember && not v.IsMember && not v.IsFunction && not v.IsMutable ->
+                    origins.[v] <- visit Store body
                 | _ -> read body
             )
             tree
@@ -366,4 +424,10 @@ module internal Discard =
         |> Seq.distinctBy _.Range
         |> Seq.toList
 
+    let collectWith acceptsBind choose tree =
+        collectUsing acceptsBind (Operation choose) tree
+
     let collect choose tree = collectWith isBind choose tree
+
+    let collectValues choose tree =
+        collectUsing isBind (ValueRule choose) tree

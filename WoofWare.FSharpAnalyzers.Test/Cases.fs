@@ -152,3 +152,44 @@ module Cases =
                     $"() = (fun {parameters} -> {drops}) "
                     + (List.replicate count $"(§{source})" |> String.concat " ")
         ]
+
+    /// All these modules expose one value under three names and a second,
+    /// independent value. Only an explicit discard can start a diagnostic.
+    let moduleAliases source =
+        [
+            for alias in [ "x" ; "let a = x in a" ; "x |> fun a -> a" ; "let _, a = 1, x in a" ] do
+                for drop in [ "x" ; "y" ; "z" ] do
+                    for read in [ "x" ; "y" ; "z" ; "independent" ] do
+                        for before in [ true ; false ] do
+                            let mark = if read = "independent" then "§" else ""
+                            let handle = $"    let handle () = {read}"
+
+                            yield
+                                [
+                                    $"    let x = {source}"
+                                    $"    let y = {alias}"
+                                    "    let z = y"
+                                    $"    let independent = {source}"
+                                    if before then
+                                        handle
+                                    $"    let drop () = ignore {mark}{drop}; ignore z"
+                                    if not before then
+                                        handle
+                                ]
+        ]
+        |> List.mapi (fun i declarations -> $"module Sample{i} =" :: declarations |> String.concat "\n")
+        |> String.concat "\n"
+
+    /// A completed computation returning a value does not make a new copy
+    /// of the payload. Read through either name, before or after the await.
+    let payloads ty =
+        [
+            for builder, wrap in [ "task", "Task.FromResult" ; "async", "async.Return" ] do
+                for value in [ "p" ; "(let v = p in v)" ; "(p |> fun x -> x)" ] do
+                    let work = $"{wrap} {value}"
+                    yield $"(p:{ty}) = {builder} {{ let! _ = {work} in return p }}"
+                    yield $"(p:{ty}) = {builder} {{ let! a = {work} in ignore p; return a }}"
+                    yield $"(p:{ty}) = {builder} {{ let! _ = §{work} in return () }}"
+                    yield $"(p:{ty}) = {builder} {{ let! _ = §{work} in let! _ = {work} in return () }}"
+                    yield $"(p:{ty}) = {builder} {{ let! _ = {work} in let! a = {work} in return a }}"
+        ]
