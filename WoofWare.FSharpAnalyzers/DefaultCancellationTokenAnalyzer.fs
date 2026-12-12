@@ -36,9 +36,18 @@ module DefaultCancellationTokenAnalyzer =
         let warnings = ResizeArray<Message>()
 
         let rec visit hasToken expr =
+            // A function-valued initializer can run before the caller supplies
+            // any arguments. Introduce the local scope only at its definition.
+            let rec definition =
+                function
+                | TypeLambda (_, body) -> definition body
+                | Lambda _ -> true
+                | _ -> false
+
             let binding (v : FSharpMemberOrFunctionOrValue, rhs, _) =
                 let localToken =
-                    v.IsFunction
+                    definition rhs
+                    && v.IsFunction
                     && not v.IsCompilerGenerated
                     && (v.CurriedParameterGroups |> Seq.exists (Seq.exists (fun p -> token p.Type)))
 

@@ -20,4 +20,8 @@ module DefaultCancellationTokenCases =
                         $"() = let rec go (ct:CancellationToken) n = if n = 0 then Task.Delay(1,{arg}) else go ct (n-1) in go"
 
                     yield $"() = let go (ct:CancellationToken) x = Task.Delay(1,{arg}), x in go"
+                yield
+                    "() = let wait : CancellationToken -> Task = Task.Delay(1,CancellationToken.None).WaitAsync in wait"
+                yield
+                    "() = let wait : CancellationToken -> Task = (ignore (Task.Delay(1,CancellationToken.None)); fun ct -> Task.Delay(1,ct)) in wait"
             ]
