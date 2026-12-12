@@ -83,25 +83,24 @@ module ValueTaskAwaitAnalyzer =
         | Call (Some (Local v), f, _, _, _) when f.CompiledName = "ConfigureAwait" -> Some v
         | _ -> None
 
-    // AsTask consumes the original even when the resulting Task is never
-    // awaited. ConfigureAwait merely wraps it until a bind consumes it.
-    let private consumption expr =
-        match expr with
-        | Call (Some (Local v), f, _, _, []) when f.CompiledName = "AsTask" -> Some (v, true, expr.Range)
-        | Call (_, f, _, _, work :: _) when isBindOrReturnFrom f ->
-            awaited work |> Option.map (fun v -> v, false, work.Range)
-        | _ -> None
+    // The outer async expression constructs a cold workflow. Delay calls
+    // *inside* that workflow implement its control flow, including while.
+    let private coldBuilder (v : FSharpMemberOrFunctionOrValue) =
+        v.IsCompilerGenerated
+        && v.FullType.HasTypeDefinition
+        && match v.FullType.TypeDefinition.TryFullName with
+           | Some "Microsoft.FSharp.Control.AsyncBuilder"
+           | Some "Microsoft.FSharp.Control.FSharpAsyncBuilder" -> true
+           | _ -> false
 
-    // Only the built-in task expressions start at construction. Other
-    // builders may return a cold workflow, so check their Delay bodies
-    // independently, just like any other deferred function.
-    let private startsImmediately =
+    let private controlBuilder =
         function
         | Some (Value v) when v.IsCompilerGenerated && v.FullType.HasTypeDefinition ->
-            match v.FullType.TypeDefinition.TryFullName with
-            | Some "Microsoft.FSharp.Control.TaskBuilder"
-            | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" -> true
-            | _ -> false
+            coldBuilder v
+            || match v.FullType.TypeDefinition.TryFullName with
+               | Some "Microsoft.FSharp.Control.TaskBuilder"
+               | Some "Microsoft.FSharp.Control.BackgroundTaskBuilder" -> true
+               | _ -> false
         | _ -> false
 
     type private Uses = System.Collections.Immutable.ImmutableDictionary<FSharpMemberOrFunctionOrValue, Use>
@@ -109,32 +108,29 @@ module ValueTaskAwaitAnalyzer =
     let analyze (typedTree : FSharpImplementationFileContents) =
         let violations = Dictionary<FSharpMemberOrFunctionOrValue, Use>()
 
+        let consume locals (uses : Uses) (v : FSharpMemberOrFunctionOrValue) conversion location =
+            let loop = locals |> Option.exists (fun bound -> not (List.contains v bound))
+            let seen, previous = uses.TryGetValue v
+
+            let current =
+                {
+                    Range = location
+                    InLoop = loop
+                    Conversion = conversion || (seen && previous.Conversion)
+                }
+
+            if seen || loop then
+                violations.[v] <- current
+
+            uses.SetItem (v, current)
+
+        let bind locals v =
+            locals |> Option.map (fun bound -> v :: bound)
+
         // Each branch inherits the uses on the way in, never its sibling's.
         // After a join keep only the prefix. This deliberately misses some
         // paths instead of assuming which branch was taken.
         let rec walk locals (uses : Uses) (expr : FSharpExpr) : Uses =
-            let uses =
-                match consumption expr with
-                | None -> uses
-                | Some (v, conversion, location) ->
-                    let loop = locals |> Option.exists (fun bound -> not (List.contains v bound))
-                    let seen, previous = uses.TryGetValue v
-
-                    let current =
-                        {
-                            Range = location
-                            InLoop = loop
-                            Conversion = conversion || (seen && previous.Conversion)
-                        }
-
-                    if seen || loop then
-                        violations.[v] <- current
-
-                    uses.SetItem (v, current)
-
-            let bind v =
-                locals |> Option.map (fun bound -> v :: bound)
-
             let next = walk locals
 
             match expr with
@@ -151,10 +147,18 @@ module ValueTaskAwaitAnalyzer =
                     walk (Option.map (fun vs -> bound @ vs) locals) prefix body |> ignore
 
                 prefix
-            | Let ((v, rhs, _), body) -> walk (bind v) (next uses rhs) body
-            // Immediate application (including the generated task builder wrapper)
-            // evaluates its argument and body in this execution.
-            | Application (Lambda (v, body), _, [ arg ]) -> walk (bind v) (next uses arg) body
+            | Let ((v, rhs, _), body) -> walk (bind locals v) (next uses rhs) body
+            | Application (fn, _, (_ :: _ as args)) -> invoke locals uses fn args
+            | Call (None, pipe, _, _, [ x ; fn ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(|>)" ->
+                invoke locals uses fn [ x ]
+            | Call (None, pipe, _, _, [ fn ; x ]) when pipe.FullName = "Microsoft.FSharp.Core.Operators.(<|)" ->
+                invoke locals uses fn [ x ]
+            | Call (Some (Local v), f, _, _, []) when f.CompiledName = "AsTask" -> consume locals uses v true expr.Range
+            | Call (None, f, _, _, [ xs ]) when
+                f.FullName = "Microsoft.FSharp.Collections.Seq.toList"
+                || f.FullName = "Microsoft.FSharp.Collections.Seq.toArray"
+                ->
+                enumerate locals uses xs
             | ObjectExpr (_, baseCall, members, interfaces) ->
                 for m in members @ List.collect snd interfaces do
                     walk None Uses.Empty m.Body |> ignore
@@ -181,11 +185,57 @@ module ValueTaskAwaitAnalyzer =
 
                     iteration (iteration uses guard) body
                 | "For", [ items ; Lambda (v, body) ] -> walk (Some [ v ]) (next uses items) body
-                | "Delay", [ Lambda (v, body) ] when startsImmediately receiver -> walk (bind v) uses body
-                | ("Bind" | "BindReturn" | "Using" | "TryFinally" | "TryWith"), [ input ; Lambda (v, body) ] ->
-                    walk (bind v) (next uses input) body
+                | "Delay", [ Lambda (v, body) ] when controlBuilder receiver -> walk (bind locals v) uses body
+                | "Bind", [ input ; Lambda (v, body) ] -> walk (bind locals v) (awaitWork locals uses input) body
+                | "ReturnFrom", [ input ] -> awaitWork locals uses input
+                | ("BindReturn" | "Using" | "TryFinally" | "TryWith"), [ input ; Lambda (v, body) ] ->
+                    walk (bind locals v) (next uses input) body
                 | _ -> (uses, expr.ImmediateSubExpressions) ||> List.fold next
             | _ -> (uses, expr.ImmediateSubExpressions) ||> List.fold next
+
+        // Apply exactly as many lambdas as there are arguments. The ordinary
+        // lambda case isolates any remaining (partially applied) function.
+        and invoke locals uses fn args =
+            let state = (uses, args) ||> List.fold (walk locals)
+
+            let rec run bound fn inputs =
+                match fn, inputs with
+                | Lambda (v, body), _ :: _ when coldBuilder v ->
+                    walk None Uses.Empty body |> ignore
+                    state
+                | Lambda (v, body), _ :: rest -> run (bind bound v) body rest
+                | _ -> walk bound state fn
+
+            run locals fn args
+
+        // Await each operand once, in source order. AsTask is a consumption
+        // during evaluation, whereas ConfigureAwait consumes only on await.
+        and awaitWork locals uses work =
+            match work with
+            | Call (receiver, f, _, _, [ left ; right ]) when f.DisplayName = "MergeSources" && controlBuilder receiver ->
+                awaitWork locals (awaitWork locals uses left) right
+            | _ ->
+                match awaited work with
+                | Some v -> consume locals uses v false work.Range
+                | None -> walk locals uses work
+
+        // Follow sequence combinators only when their result is materialised.
+        // A mapping function returns an element. A collector returns a sequence
+        // which the materialiser also enumerates.
+        and enumerate locals uses xs =
+            match xs with
+            | Coerce (_, inner) -> enumerate locals uses inner
+            | Call (None, f, _, _, args) ->
+                match f.FullName, args with
+                | "Microsoft.FSharp.Core.Operators.seq", [ source ] -> enumerate locals uses source
+                | "Microsoft.FSharp.Collections.Seq.delay", [ Lambda (v, body) ] -> enumerate (bind locals v) uses body
+                | "Microsoft.FSharp.Collections.Seq.append", [ a ; b ] -> enumerate locals (enumerate locals uses a) b
+                | "Microsoft.FSharp.Collections.Seq.map", [ Lambda (v, body) ; source ] ->
+                    walk (Some [ v ]) (enumerate locals uses source) body
+                | "Microsoft.FSharp.Collections.Seq.collect", [ Lambda (v, body) ; source ] ->
+                    enumerate (Some [ v ]) (enumerate locals uses source) body
+                | _ -> walk locals uses xs
+            | _ -> walk locals uses xs
 
         let rec declaration =
             function

@@ -68,3 +68,66 @@ module ValueTaskTests =
                 if r.StartColumn <> expectedStart then
                     failwith $"Expected operation at {expectedStart}, got {r} for {line}"
         }
+
+    [<Test>]
+    let ``execution boundaries preserve eager uses and isolate cold ones`` () =
+        task {
+            let! options = ProjectOptions.get.Force ()
+
+            let cases =
+                [
+                    for arg in [ "v" ; "w" ] do
+                        let same = arg = "v"
+
+                        for app in [ "(fun x y -> BODY) 1 2" ; "() |> fun () -> BODY" ; "(fun () -> BODY) <| ()" ] do
+                            let call = app.Replace ("BODY", arg + ".AsTask()")
+                            yield $"let _ = v.AsTask() in {call}", same
+
+                        for collection in [ "[for _ in 1..4 -> BODY]" ; "[|for _ in 1..4 -> BODY|]" ] do
+                            yield collection.Replace ("BODY", arg + ".AsTask()"), true
+                            let call = collection.Replace ("BODY", "task { return! " + arg + " }")
+                            yield $"let _ = v.AsTask() in {call}", true
+
+                        yield $"let _ = v.AsTask() in seq {{ for _ in 1..4 -> {arg}.AsTask() }}", false
+
+                        yield
+                            $"task {{\n    let! a = v.ConfigureAwait(false)\n    and! b = {arg}.AsTask()\n    return a+b\n  }}",
+                            same
+
+                        yield
+                            $"task {{\n    let! a = v.AsTask()\n    and! b = {arg}.ConfigureAwait(false)\n    return a+b\n  }}",
+                            same
+                    yield "async { while true do let! _ = v.AsTask() |> Async.AwaitTask in () }", true
+                    yield "let _ = async { return v.AsTask() } in v.AsTask()", false
+                    yield "let _ = v.AsTask() in (fun x y -> v.AsTask()) 1", false
+                    yield "let _ = v.AsTask() in [for i in 1..3 -> ValueTask<int>(i).AsTask()]", false
+                ]
+
+            let lines =
+                cases
+                |> List.mapi (fun i (body, _) -> $"let f{i} (v:ValueTask<int>) (w:ValueTask<int>) = {body}")
+
+            let code =
+                String.concat "\n" ("module Scopes" :: "open System.Threading.Tasks" :: lines)
+
+            let! messages = ValueTaskAwaitAnalyzer.cliAnalyzer (getContext options code)
+            let mutable line = 3
+            let failures = ResizeArray<string>()
+
+            for body, warn in cases do
+                let finish = line + body.Split('\n').Length
+
+                let actual =
+                    messages
+                    |> List.filter (fun m -> m.Range.StartLine >= line && m.Range.StartLine < finish)
+
+                if actual.Length <> (if warn then 1 else 0) then
+                    failures.Add $"Expected {warn}, got {actual.Length} for {body}"
+
+                line <- finish
+
+            Assert.That (cases |> List.filter snd |> List.length, Is.EqualTo 14)
+
+            if failures.Count > 0 then
+                failwith (String.concat "\n" failures)
+        }
