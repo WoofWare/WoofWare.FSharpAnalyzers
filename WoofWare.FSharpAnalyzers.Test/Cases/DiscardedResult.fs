@@ -48,7 +48,8 @@ let unused = save ()"""
     [<Test>]
     let ``track result identity through module declarations and payloads`` () =
         let declarations =
-            """let passthrough x = x
+            """let keep x _ = x
+let passthrough x = x
 let preserved = (Ok 1 : Result<int,string>)
 let indirect = passthrough preserved
 let checkIndirect () = ignore indirect; preserved
@@ -90,4 +91,5 @@ let tupled = let x = (Error 1 : Result<int,int>) in (x, x)"""
                 yield "(p:Result<int,int>) = task { let! _ = p |> Task.FromResult in return p }"
                 yield "() = task { let! _ = §(Error 1 : Result<int,int>) |> Task.FromResult in return () }"
                 yield "() = async { let! _ = §async.Return <| (Error 1 : Result<int,int>) in return () }"
+                yield! Cases.possibleForwards "Result<int,string>"
             ]
