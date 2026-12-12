@@ -36,13 +36,21 @@ module DefaultCancellationTokenAnalyzer =
         let warnings = ResizeArray<Message>()
 
         let rec visit hasToken expr =
-            match expr with
-            | Quote _ -> ()
-            | Let ((v, (Lambda _ as rhs), _), body) when v.IsFunction && not v.IsCompilerGenerated ->
+            let binding (v : FSharpMemberOrFunctionOrValue, rhs, _) =
                 let localToken =
-                    v.CurriedParameterGroups |> Seq.exists (Seq.exists (fun p -> token p.Type))
+                    v.IsFunction
+                    && not v.IsCompilerGenerated
+                    && (v.CurriedParameterGroups |> Seq.exists (Seq.exists (fun p -> token p.Type)))
 
                 visit (hasToken || localToken) rhs
+
+            match expr with
+            | Quote _ -> ()
+            | Let (b, body) ->
+                binding b
+                visit hasToken body
+            | LetRec (bindings, body) ->
+                List.iter binding bindings
                 visit hasToken body
             | ObjectExpr (_, baseCall, members, interfaces) ->
                 visit hasToken baseCall
@@ -51,7 +59,7 @@ module DefaultCancellationTokenAnalyzer =
                     visit (hasToken || acceptsToken m.CurriedParameterGroups) m.Body
             | _ ->
                 match expr with
-                | Call (_, f, _, _, args) when hasToken && f.IsMember ->
+                | Typed.Invocation (f, args) when hasToken && f.IsMember ->
                     match Typed.typeName expr.Type with
                     | Some "System.Threading.Tasks.Task"
                     | Some "System.Threading.Tasks.Task`1"
@@ -80,7 +88,7 @@ module DefaultCancellationTokenAnalyzer =
 
         Typed.walkBodies (fun _ groups body -> visit (acceptsToken groups) body) tree
 
-        List.ofSeq warnings
+        warnings |> Seq.distinctBy _.Range |> Seq.toList
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =
