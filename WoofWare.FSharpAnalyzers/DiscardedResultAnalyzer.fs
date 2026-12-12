@@ -1,6 +1,8 @@
 namespace WoofWare.FSharpAnalyzers
 
 open FSharp.Analyzers.SDK
+open FSharp.Compiler.CodeAnalysis
+open FSharp.Compiler.Symbols
 open FSharp.Compiler.Symbols.FSharpExprPatterns
 
 [<RequireQualifiedAccess>]
@@ -16,12 +18,25 @@ module DiscardedResultAnalyzer =
 
     // A function returning Result may have selected an existing value.
     // Only a union case construction establishes a new Result here.
-    let private analyze =
+    let private analyze (check : FSharpCheckFileResults) =
+        // FCS may reduce a wildcard match to its body but retain the
+        // scrutinee's range. Require a use of this case at the reported site.
+        let constructors =
+            lazy
+                (check.GetAllUsesOfAllSymbolsInFile ()
+                 |> Seq.choose (fun useSite ->
+                     match useSite.Symbol with
+                     | :? FSharpUnionCase as case -> Some (case, useSite.Range.Start)
+                     | _ -> None
+                 )
+                 |> System.Collections.Generic.HashSet<_>)
+
         Discard.collect (
             function
             | Discard.Direct (NewUnionCase (_, case, _) as result) when
                 case.Assembly.SimpleName = "FSharp.Core"
                 && case.DeclaringEntity.TryFullName = Some "Microsoft.FSharp.Core.FSharpResult`2"
+                && constructors.Value.Contains ((case, result.Range.Start))
                 ->
                 Some (
                     Typed.warning
@@ -35,8 +50,15 @@ module DiscardedResultAnalyzer =
 
     [<CliAnalyzer(Name, ShortDescription)>]
     let cliAnalyzer : Analyzer<CliContext> =
-        fun ctx -> async { return ctx.TypedTree |> Option.map (analyze) |> Option.defaultValue [] }
+        fun ctx ->
+            ctx.TypedTree
+            |> Option.map (analyze ctx.CheckFileResults)
+            |> Option.defaultValue []
+            |> async.Return
 
     [<EditorAnalyzer(Name, ShortDescription)>]
     let editorAnalyzer : Analyzer<EditorContext> =
-        fun ctx -> async { return ctx.TypedTree |> Option.map (analyze) |> Option.defaultValue [] }
+        fun ctx ->
+            Option.map2 analyze ctx.CheckFileResults ctx.TypedTree
+            |> Option.defaultValue []
+            |> async.Return

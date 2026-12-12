@@ -32,6 +32,11 @@ let unused = save ()"""
                 yield! Cases.opaqueAliases "()" "save ()"
                 yield "(p:Result<int,int>) = ignore (List.pick id [Some p]); Result.isOk p"
                 yield "(p:Result<int,int>) = ignore (Result.map id p); p"
+                // The compiler can reduce this match to a construction with the
+                // range of the scrutinee. Do not flag an unrelated identifier.
+                for case in [ "Ok 1" ; "Error 1" ] do
+                    yield $"(x:int) = let _ = match x with | _ -> {case} in ()"
+                    yield $"(x:int) =\n    match x with\n    | _ -> {case}\n    |> ignore"
                 yield "() = ignore (§Result.Ok 42)"
                 yield "() = task { let! _ = Task.FromResult (save ()) in return () }"
                 yield! Cases.parameters "Result<int,string>"
