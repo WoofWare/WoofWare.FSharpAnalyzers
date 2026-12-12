@@ -47,3 +47,39 @@ let unused = start ()"""
                 yield "() = ignore (§start ()); start ()"
                 yield! Cases.applications "start ()"
             ]
+
+    [<Test>]
+    let ``track task identity through module declarations and payloads`` () =
+        let declarations =
+            """let passthrough x = x
+let preserved = Task.Delay 1
+let indirect = passthrough preserved
+let checkIndirect () = ignore indirect; preserved
+let first, second = Task.Delay 1, Task.Delay 1
+let a,b = first, second
+let stored () = ignore §a; ignore first
+let (third, fourth) = Task.Delay 1, Task.Delay 1
+let pair = third, fourth
+let usePair () = ignore third; pair"""
+
+        Cases.check
+            DiscardedAsyncWorkAnalyzer.cliAnalyzer
+            (declarations + "\n" + Cases.moduleAliases "Task.Delay 1")
+            [
+                yield! Cases.payloads "Task"
+                yield "(t:Task) = task { let! _ = Task.FromResult t in do! t }"
+                yield "(t:Task) = task { let work = Task.FromResult t in let! _ = work in do! t }"
+                for race in [ "race" ; "race.ConfigureAwait(false)" ; "Async.AwaitTask race" ] do
+                    yield
+                        $"(a:Task) (b:Task) = task {{ let race = Task.WhenAny(a,b) in let! _ = {race} in do! Task.WhenAll(a,b) }}"
+                yield
+                    "(a:Task) (b:Task) = task { let! _ = Task.WhenAny(a,b).ConfigureAwait(false) in do! Task.WhenAll(a,b) }"
+                yield "(t:Task) = task { let! _ = Task.FromResult(t).ConfigureAwait(false) in do! t }"
+                yield "(t:Task) flag = let x = if flag then t else t in ignore x; t"
+                yield "(p:Task) = let alias = id p in ignore alias; p"
+                yield "(p:Task) = task { let! _ = Task.FromResult (id p) in return p }"
+                yield "(p:Task) = let a = passthrough p in ignore a; p"
+                yield "(p:Task) = task { let! _ = Task.Factory.StartNew(fun () -> p) in return p }"
+                yield
+                    "(p:Task) = task { let! _ = Task.FromResult (if DateTime.Now.Hour > 12 then p else p) in return p }"
+            ]
