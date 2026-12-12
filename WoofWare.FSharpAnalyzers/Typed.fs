@@ -155,20 +155,22 @@ module internal Discard =
     // Only follow an awaited payload when the expression that supplies
     // it is visible. In particular an arbitrary awaitable may be an adapter
     // over work whose result is observed elsewhere.
+    // Do not reconstruct applied calls here. Resolving the result of
+    // a lambda can erase the evaluation (and reads) of its argument.
     let private (|Payload|_|) expr =
         match expr with
-        | Typed.ResolvedCall (None, f, [ value ]) when
+        | Call (None, f, _, _, [ value ]) when
             f.Assembly.SimpleName = "System.Runtime"
             && f.FullName = "System.Threading.Tasks.Task.FromResult"
             ->
             Some (None, value)
-        | Typed.ResolvedCall (Some receiver, f, [ value ]) when
+        | Call (Some receiver, f, _, _, [ value ]) when
             f.Assembly.SimpleName = "FSharp.Core"
             && f.DisplayName = "Return"
             && Typed.typeName receiver.Type = Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
             ->
             Some (Some receiver, value)
-        | Typed.ResolvedCall (Some factory, f, [ NewDelegate (_, Lambda (_, value)) ]) when
+        | Call (Some factory, f, _, _, [ NewDelegate (_, Lambda (_, value)) ]) when
             f.Assembly.SimpleName = "System.Runtime"
             && f.FullName = "System.Threading.Tasks.TaskFactory.StartNew"
             ->
@@ -245,11 +247,7 @@ module internal Discard =
             let read e = visit Read e |> ignore
             let drop e = visit Forward e |> ignore
 
-            let bind (v : FSharpMemberOrFunctionOrValue) arg =
-                if v.IsMutable then
-                    read arg
-                else
-                    origins.[v] <- visit Forward arg
+            let bind v arg = origins.[v] <- visit Forward arg
 
             let finish value =
                 match demand with
@@ -262,10 +260,15 @@ module internal Discard =
                 expr.ImmediateSubExpressions |> List.iter read
 
                 match demand, expr with
-                | Forward, (NewObject _ | NewUnionCase _ | Call _ | Application _) -> propose (Direct expr)
+                | Forward, (NewUnionCase _ | Call _ | Application _) -> propose (Direct expr)
                 | _ -> Opaque
 
             match expr with
+            | Reference v when v.IsMutable ->
+                // The initial value may have been read before a write.
+                // Any reference ends tracking, even a transfer to an alias.
+                observe (origin v)
+                Opaque
             | Reference v -> finish (origin v)
             | TypeLambda (_, inner)
             | Coerce (_, inner)
@@ -316,11 +319,7 @@ module internal Discard =
                 visit Forward first |> ignore
                 bound ty result
             | Let ((v, rhs, _), result) ->
-                if v.IsMutable then
-                    read rhs
-                else
-                    origins.[v] <- visit Forward rhs
-
+                origins.[v] <- visit Forward rhs
                 bound ty result
             | Call (receiver, f, _, _, [ a ; b ]) when merged f && ty.IsTupleType && ty.GenericArguments.Count = 2 ->
                 Option.iter read receiver
@@ -342,17 +341,9 @@ module internal Discard =
             (fun enclosing _ body ->
                 let read expr = visit Read expr |> ignore
 
-                match enclosing, body with
-                | Some v, Sequential ((NewObject _ as baseCall), rest) when v.IsConstructor ->
-                    read baseCall
-                    read rest
-                | Some v, Sequential ((Call (_, ctor, _, _, _) as baseCall), rest) when
-                    v.IsConstructor && ctor.IsConstructor
-                    ->
-                    read baseCall
-                    read rest
-                | None, _ -> visit Forward body |> ignore
-                | Some v, _ when v.IsCompilerGenerated && not v.IsMember ->
+                match enclosing with
+                | None -> visit Forward body |> ignore
+                | Some v when v.IsCompilerGenerated && not v.IsMember ->
                     match patterns.TryGetValue v.DeclarationLocation with
                     | true, input ->
                         observe input
