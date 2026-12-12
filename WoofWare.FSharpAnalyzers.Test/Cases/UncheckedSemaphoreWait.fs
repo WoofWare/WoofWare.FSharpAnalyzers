@@ -76,3 +76,17 @@ let gate = new SemaphoreSlim(1)"""
                     yield $"() = {builder} {{ let ok = gate.Wait 0 in let! _ = {wrap} ok in return ok }}"
                     yield $"() = {builder} {{ let ok = gate.Wait 0 in let! result = {wrap} ok in return result }}"
             ]
+
+    [<Test>]
+    let ``separate initialisation from the stored result`` () =
+        Cases.check
+            UncheckedSemaphoreWaitAnalyzer.cliAnalyzer
+            """let gate = new SemaphoreSlim(1)
+let stored = let x = gate.Wait 0 in x
+let ignored = §gate.Wait 0 |> ignore
+let counted = §gate.Wait 1 |> fun _ -> 42
+let nested = let x = §gate.Wait 2 in 42"""
+            [
+                "() = task { let! _ = Task.FromResult(§gate.Wait 0) in return () }"
+                "() = task { let! x = Task.FromResult(gate.Wait 0) in return x }"
+            ]

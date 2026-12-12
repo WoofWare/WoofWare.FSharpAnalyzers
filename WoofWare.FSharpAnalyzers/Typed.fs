@@ -50,10 +50,16 @@ module internal Typed =
         | Application (fn, _, (_ :: _ as args)) -> apply [] args fn
         | _ -> None
 
+    let (|ResolvedCall|_|) =
+        function
+        | Applied (env, Call (receiver, f, _, _, args)) ->
+            Some (Option.map (resolve env) receiver, f, List.map (resolve env) args)
+        | Call (receiver, f, _, _, args) -> Some (receiver, f, args)
+        | _ -> None
+
     let (|Invocation|_|) =
         function
-        | Applied (env, Call (_, f, _, _, args)) -> Some (f, List.map (resolve env) args)
-        | Call (_, f, _, _, args) -> Some (f, args)
+        | ResolvedCall (_, f, args) -> Some (f, args)
         | _ -> None
 
     let warning name code range message : Message =
@@ -118,22 +124,11 @@ module internal Discard =
     // but a read (even an earlier one) permanently rules that out.
     type private Origin =
         | Unseen
-        | Pending of Message
+        | Pending of index : int
         | Observed
         | Components of Origin ref array
 
-    let rec private observe (cell : Origin ref) =
-        match cell.Value with
-        | Observed -> ()
-        | Components children ->
-            cell.Value <- Observed
-            Array.iter observe children
-        | _ -> cell.Value <- Observed
-
-    // Storing a value under a module name or inside a returned payload
-    // neither observes it nor justifies a diagnostic at the storage site.
     type private Demand =
-        | Store
         | Read
         | Forward of FSharp.Compiler.Text.range option
 
@@ -150,14 +145,14 @@ module internal Discard =
     // over work whose result is observed elsewhere.
     let private (|Payload|_|) expr =
         match expr with
-        | Call (None, f, _, _, [ value ]) when f.FullName = "System.Threading.Tasks.Task.FromResult" ->
+        | Typed.ResolvedCall (None, f, [ value ]) when f.FullName = "System.Threading.Tasks.Task.FromResult" ->
             Some (None, value)
-        | Call (Some receiver, f, _, _, [ value ]) when
+        | Typed.ResolvedCall (Some receiver, f, [ value ]) when
             f.DisplayName = "Return"
             && Typed.typeName receiver.Type = Some "Microsoft.FSharp.Control.FSharpAsyncBuilder"
             ->
             Some (Some receiver, value)
-        | Call (Some factory, f, _, _, [ NewDelegate (_, Lambda (_, value)) ]) when
+        | Typed.ResolvedCall (Some factory, f, [ NewDelegate (_, Lambda (_, value)) ]) when
             f.FullName = "System.Threading.Tasks.TaskFactory.StartNew"
             ->
             Some (Some factory, value)
@@ -179,8 +174,20 @@ module internal Discard =
         let origins =
             System.Collections.Generic.Dictionary<FSharpMemberOrFunctionOrValue, Origin ref>()
 
-        let pending = ResizeArray<Origin ref>()
+        // Every proposal has a stable slot. Cancelling it must not
+        // accidentally resurrect it if the same value is dropped later.
+        let pending = ResizeArray<Message option>()
         let observed = ref Observed
+
+        let rec observe (cell : Origin ref) =
+            let state = cell.Value
+            cell.Value <- Observed
+
+            match state with
+            | Pending index -> pending.[index] <- None
+            | Components children -> Array.iter observe children
+            | Observed
+            | Unseen -> ()
 
         let origin (v : FSharpMemberOrFunctionOrValue) =
             match origins.TryGetValue v with
@@ -208,13 +215,14 @@ module internal Discard =
             | Unseen ->
                 match choose site with
                 | Some (message : Message) ->
-                    cell.Value <-
-                        Pending
+                    cell.Value <- Pending pending.Count
+
+                    pending.Add (
+                        Some
                             { message with
                                 Range = defaultArg location message.Range
                             }
-
-                    pending.Add cell
+                    )
                 | None ->
                     // The rule has already classified this value. An alias
                     // cannot turn an excluded await into a direct discard.
@@ -270,16 +278,10 @@ module internal Discard =
             let drop e = visit (Forward None) e |> ignore
 
             let bind (v : FSharpMemberOrFunctionOrValue) arg =
-                let input =
-                    match demand with
-                    | Store -> Store
-                    | _ -> Forward (Some v.DeclarationLocation)
-
-                origins.[v] <- visit input arg
+                origins.[v] <- visit (Forward (Some v.DeclarationLocation)) arg
 
             let finish cell =
                 match demand with
-                | Store -> cell
                 | Read ->
                     observe cell
                     observed
@@ -303,7 +305,14 @@ module internal Discard =
                 | _, (NewObject _ | NewUnionCase _ | DefaultValue _) -> finish (ref Unseen)
                 | _, (Call _ | Application _) ->
                     match rule with
-                    | ValueRule _ when inputs |> List.exists (fun e -> e.Type = expr.Type) -> observed
+                    | ValueRule _ when
+                        inputs
+                        |> List.exists (fun e ->
+                            let ty = e.Type.StripAbbreviations ()
+                            ty.IsTupleType || ty = expr.Type.StripAbbreviations ()
+                        )
+                        ->
+                        observed
                     | _ -> finish (ref Unseen)
                 | _ -> observed
 
@@ -325,15 +334,8 @@ module internal Discard =
             | NewTuple (_, items) ->
                 match demand with
                 | Read -> ordinary ()
-                | Store
-                | Forward _ -> ref (Components (items |> List.map (visit demand) |> List.toArray))
-            | TupleGet (_, i, tuple) ->
-                let input =
-                    match demand with
-                    | Store -> Store
-                    | _ -> Forward None
-
-                visit input tuple |> project i |> finish
+                | Forward _ -> ref (Components (items |> List.map (visit (Forward None)) |> List.toArray))
+            | TupleGet (_, i, tuple) -> visit (Forward None) tuple |> project i |> finish
             | Let ((v, arg, _), body) ->
                 bind v arg
                 visit demand body
@@ -375,10 +377,35 @@ module internal Discard =
                 ref (Components [| bound ty.GenericArguments.[0] a ; bound ty.GenericArguments.[1] b |])
             | Payload (receiver, value) ->
                 Option.iter read receiver
-                propose (Some work.Range) (visit Store value) (Direct value)
+
+                match rule with
+                | Operation _ -> visit (Forward None) value
+                | ValueRule _ -> propose (Some work.Range) (store value) (Direct value)
             | _ ->
                 read work
                 propose None (ref Unseen) (Awaited (work, ty))
+
+        // Evaluate the initializer normally. Withdraw only newly proposed
+        // diagnostics for values that escape through its result. Earlier
+        // discards and unrelated unused locals retain their own sites.
+        and store expr =
+            let first = pending.Count
+            let result = visit (Forward None) expr
+
+            if first < pending.Count then
+                let seen = System.Collections.Generic.HashSet<Origin ref>(HashIdentity.Reference)
+
+                let rec publish (cell : Origin ref) =
+                    match cell.Value with
+                    | Pending index when index >= first ->
+                        pending.[index] <- None
+                        cell.Value <- Unseen
+                    | Components children when seen.Add cell -> Array.iter publish children
+                    | _ -> ()
+
+                publish result
+
+            result
 
         // A module pattern may produce several declarations for the same
         // source pattern. FCS can hide the read of a struct behind a copy,
@@ -406,23 +433,16 @@ module internal Discard =
                         observe input
                         read body
                     | _ ->
-                        let input = propose None (visit Store body) (Direct body)
+                        let input = propose None (store body) (Direct body)
                         origins.[v] <- input
                         patterns.[v.DeclarationLocation] <- input
                 | Some v, _ when v.IsModuleValueOrMember && not v.IsMember && not v.IsFunction && not v.IsMutable ->
-                    origins.[v] <- visit Store body
+                    origins.[v] <- store body
                 | _ -> read body
             )
             tree
 
-        pending
-        |> Seq.choose (fun cell ->
-            match cell.Value with
-            | Pending message -> Some message
-            | _ -> None
-        )
-        |> Seq.distinctBy _.Range
-        |> Seq.toList
+        pending |> Seq.choose id |> Seq.distinctBy _.Range |> Seq.toList
 
     let collectWith acceptsBind choose tree =
         collectUsing acceptsBind (Operation choose) tree
