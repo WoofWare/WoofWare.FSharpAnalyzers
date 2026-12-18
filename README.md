@@ -98,7 +98,7 @@ This prevents both issues: the `not struct` constraint prevents value types from
 
 ## StreamReadAnalyzer
 
-Detects calls to `Stream.Read` and `Stream.ReadAsync` where the return value is explicitly ignored.
+Detects discarded buffer counts from `Stream.Read`, `Stream.ReadAsync`, `TextReader.Read` and `TextReader.ReadAsync`. The parameterless single-character read is excluded.
 
 Use the [suppression comment](https://github.com/ionide/FSharp.Analyzers.SDK/blob/6450c35794c5fa79c03164f15b292598cdfc8890/docs/content/getting-started/Ignore%20Analyzer%20Hits.md) `fsharpanalyzer: ignore-line WOOF-STREAM-READ` to suppress the analyzer.
 
@@ -115,7 +115,7 @@ If you need to read an exact number of bytes and throw if fewer are available, u
 
 ### What this analyzer detects
 
-The analyzer flags these specific patterns where the return value is discarded:
+These examples also apply to text buffers, where the count is in characters.
 
 1. **Piping to `ignore`**: `stream.Read(...) |> ignore` or `stream.ReadAsync(...) |> ignore`
 2. **Calling `ignore` directly**: `ignore (stream.Read(...))` or `ignore (stream.ReadAsync(...))`
