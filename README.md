@@ -15,6 +15,13 @@ If you find false negatives or false positives, please do raise GitHub issues!
 (Though I reserve the right just to say I'm happy with the status quo.)
 
 # Analyzers
+Each rule has its own diagnostic code for line-level suppression.
+
+## ValueTaskAwaitAnalyzer
+
+Recognise `AsTask()` as a consumption, and `ConfigureAwait` when its result is awaited. A single conversion followed by multiple awaits of the resulting Task is fine. The rule tracks immutable symbols within a body and does not infer aliases.
+
+The rule keeps alternative branches separate and may miss uses across a join. Suppress with `fsharpanalyzer: ignore-line WOOF-VALUETASK-AWAIT`.
 
 ## MissingCancellationTokenAnalyzer
 
