@@ -202,6 +202,12 @@ Basically, users find it very confusing when a `finally` clause still needs exce
 
 Any `Dispose (isDisposing = false)` code path (conventionally called by the finaliser thread) is especially bad to throw in, because such errors are completely recoverable.
 
+## RecursiveTaskAnalyzer
+
+Flags a direct `return!` call to the enclosing module function in the built-in task builders. Synchronous completions can grow the stack. For unbounded recursion prefer a loop. Local and mutual recursion are outside the check.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-RECURSIVE-TASK`.
+
 ## ReturnBangOnlyAnalyzer
 
 Detects computation expressions that consist only of `return!`, which is likely unnecessary indirection.
