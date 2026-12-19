@@ -1,0 +1,6 @@
+WOOF-DEFAULT-CT | Warning | (6,51--6,73) | This call passes a non-cancellable token even though the enclosing function accepts one. Check whether cancellation should propagate.
+WOOF-DEFAULT-CT | Warning | (9,44--9,63) | This call passes a non-cancellable token even though the enclosing function accepts one. Check whether cancellation should propagate.
+WOOF-DEFAULT-CT | Warning | (12,53--12,75) | This call passes a non-cancellable token even though the enclosing function accepts one. Check whether cancellation should propagate.
+WOOF-DEFAULT-CT | Warning | (15,54--15,76) | This call passes a non-cancellable token even though the enclosing function accepts one. Check whether cancellation should propagate.
+WOOF-DEFAULT-CT | Warning | (18,62--18,84) | This call passes a non-cancellable token even though the enclosing function accepts one. Check whether cancellation should propagate.
+WOOF-DEFAULT-CT | Warning | (26,41--26,63) | This call passes a non-cancellable token even though the enclosing function accepts one. Check whether cancellation should propagate.

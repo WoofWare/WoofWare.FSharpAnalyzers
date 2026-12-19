@@ -22,7 +22,13 @@ Prompts you to use overloads of `Task`/`ValueTask`-returning methods that take `
 
 Use the [suppression comment](https://github.com/ionide/FSharp.Analyzers.SDK/blob/6450c35794c5fa79c03164f15b292598cdfc8890/docs/content/getting-started/Ignore%20Analyzer%20Hits.md) "fsharpanalyzer: ignore-line WOOF-MISSING-CT" to suppress the analyzer.
 
-### Rationale
+## DefaultCancellationTokenAnalyzer
+
+Checks task-returning member calls ending in `CancellationToken.None` or `Unchecked.defaultof<CancellationToken>` inside a function taking a token. The rule uses declared parameters of functions, methods and named local functions. It does not infer new parameters from anonymous lambdas or computation expression bindings. Deliberately independent work, such as cleanup, can be suppressed.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-DEFAULT-CT`.
+
+### Why both cancellation checks matter
 
 .NET's cooperative multitasking requires you to thread `CancellationToken`s around the code if you want your asynchronous operations to be cancellable.
 Nevertheless, idiomatic .NET APIs let you simply *not* do that by default, which means by default your code won't be cancellable.
