@@ -32,6 +32,7 @@
     <Compile Include="EnumFlags.fs" />
     <Compile Include="BlockingCallsAnalyzer.fs" />
     <Compile Include="EarlyReturnAnalyzer.fs" />
+    <Compile Include="DiscardedResultAnalyzer.fs" />
     <Compile Include="MissingCancellationTokenAnalyzer.fs" />
     <Compile Include="ReferenceEqualsAnalyzer.fs" />
     <Compile Include="ReturnBangOnlyAnalyzer.fs" />
