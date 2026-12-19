@@ -28,6 +28,12 @@ Use the [suppression comment](https://github.com/ionide/FSharp.Analyzers.SDK/blo
 Nevertheless, idiomatic .NET APIs let you simply *not* do that by default, which means by default your code won't be cancellable.
 This analyzer detects when you've fallen into that pit of failure.
 
+## TimeBasedDurationAnalyzer
+
+Flags `DateTime.UtcNow - start` when `start` is a local immutable binding to the same clock. Also covers `Now` and `DateTimeOffset`. Calendar arithmetic with arbitrary timestamps is outside the rule.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-WALL-CLOCK`.
+
 ## UncheckedSemaphoreWaitAnalyzer
 
 A timed `SemaphoreSlim.Wait` or `WaitAsync` returns false on timeout. Check the boolean before entering the critical section or releasing a permit. This rule checks directly discarded synchronous results and unused results from direct task binds. It skips literal infinite timeouts and does not follow await adapters or aliases of the operation.
