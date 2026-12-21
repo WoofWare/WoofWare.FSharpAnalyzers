@@ -37,6 +37,7 @@
     <Compile Include="ReturnBangOnlyAnalyzer.fs" />
     <Compile Include="StreamReadAnalyzer.fs" />
     <Compile Include="SuppressThrowingGenericAnalyzer.fs" />
+    <Compile Include="UnboundedParallelismAnalyzer.fs" />
     <Compile Include="TaskCompletionSourceAnalyzer.fs" />
     <Compile Include="ThrowingInDisposeAnalyzer.fs" />
     <Compile Include="ValueTaskAwaitAnalyzer.fs" />

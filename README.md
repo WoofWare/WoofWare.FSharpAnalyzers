@@ -122,6 +122,12 @@ The analyzer flags these specific patterns where the return value is discarded:
 3. **Assignment to underscore (synchronous)**: `let _ = stream.Read(...)`
 4. **Unused binding in computation expressions**: `let! _ = stream.ReadAsync(...)` or any `let!` binding of a `Stream.ReadAsync` call where the bound result is not used
 
+## UnboundedParallelismAnalyzer
+
+Prompts a concurrency review for `Async.Parallel jobs` with no explicit limit and `Task.WhenAll (Seq.map start xs)` over a variable. The variable may already have a size bound. Skips literals and arbitrary producer expressions.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-PARALLELISM`.
+
 ## TaskCompletionSourceAnalyzer
 
 Requires `TaskCompletionSource<T>` to be created with `TaskCreationOptions.RunContinuationsAsynchronously`.
