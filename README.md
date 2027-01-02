@@ -44,6 +44,12 @@ You will have to have a blocking call in your main method; use the [suppression 
 
 Prevent [sync-over-async](https://learn.microsoft.com/en-us/archive/msdn-magazine/2013/march/async-await-best-practices-in-asynchronous-programming#async-all-the-way).
 
+## AsyncUnderLockAnalyzer
+
+Checks `lock gate (fun () -> task { ... })` and analogous `async` and `backgroundTask` expressions. A monitor only protects the synchronous callback. Returning an existing task from a lock is allowed.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-ASYNC-LOCK`.
+
 ## SuppressThrowingGenericAnalyzer
 
 Detects use of `ConfigureAwaitOptions.SuppressThrowing` with generic `Task<TResult>`.
