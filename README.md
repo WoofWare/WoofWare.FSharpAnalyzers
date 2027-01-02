@@ -34,6 +34,12 @@ A timed `SemaphoreSlim.Wait` or `WaitAsync` returns false on timeout. Check the 
 
 Suppress with `fsharpanalyzer: ignore-line WOOF-SEMAPHORE-WAIT`.
 
+## UnboundedChannelAnalyzer
+
+Flags `Channel.CreateUnbounded` with or without options. If the producer can outpace the consumer, queued items may grow without limit. Suppress when an external invariant bounds the backlog.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-UNBOUNDED-CHANNEL`.
+
 ## BlockingCallsAnalyzer
 
 Bans the use of blocking calls like `Async.RunSynchronously`.

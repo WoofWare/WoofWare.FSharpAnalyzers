@@ -1,0 +1,2 @@
+WOOF-UNBOUNDED-CHANNEL | Warning | (5,15--5,45) | An unbounded channel has no capacity limit. Consider Channel.CreateBounded or document the external bound.
+WOOF-UNBOUNDED-CHANNEL | Warning | (8,4--8,63) | An unbounded channel has no capacity limit. Consider Channel.CreateBounded or document the external bound.
