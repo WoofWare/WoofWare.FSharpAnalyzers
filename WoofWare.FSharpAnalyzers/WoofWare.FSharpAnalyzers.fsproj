@@ -33,6 +33,7 @@
     <Compile Include="BlockingCallsAnalyzer.fs" />
     <Compile Include="EarlyReturnAnalyzer.fs" />
     <Compile Include="MissingCancellationTokenAnalyzer.fs" />
+    <Compile Include="UncheckedWhenAnyAnalyzer.fs" />
     <Compile Include="ReferenceEqualsAnalyzer.fs" />
     <Compile Include="ReturnBangOnlyAnalyzer.fs" />
     <Compile Include="StreamReadAnalyzer.fs" />
