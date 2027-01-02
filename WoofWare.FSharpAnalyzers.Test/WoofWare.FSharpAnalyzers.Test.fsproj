@@ -13,6 +13,7 @@
         <Compile Include="Cases/*.fs" />
         <Compile Include="Tests.fs" />
         <Compile Include="FlagFactsTests.fs" />
+        <Compile Include="ConfigureAwaitTests.fs" />
         <Compile Include="Utils.fs" />
     </ItemGroup>
 
