@@ -34,6 +34,7 @@
     <Compile Include="EarlyReturnAnalyzer.fs" />
     <Compile Include="MissingCancellationTokenAnalyzer.fs" />
     <Compile Include="ReferenceEqualsAnalyzer.fs" />
+    <Compile Include="RecursiveTaskAnalyzer.fs" />
     <Compile Include="ReturnBangOnlyAnalyzer.fs" />
     <Compile Include="StreamReadAnalyzer.fs" />
     <Compile Include="SuppressThrowingGenericAnalyzer.fs" />
