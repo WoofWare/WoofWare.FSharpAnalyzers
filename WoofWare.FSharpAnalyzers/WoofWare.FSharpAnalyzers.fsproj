@@ -40,6 +40,7 @@
     <Compile Include="TaskCompletionSourceAnalyzer.fs" />
     <Compile Include="ThrowingInDisposeAnalyzer.fs" />
     <Compile Include="ValueTaskAwaitAnalyzer.fs" />
+    <Compile Include="ThrowingInFinallyAnalyzer.fs" />
     <None Include="..\logos\light.png">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
