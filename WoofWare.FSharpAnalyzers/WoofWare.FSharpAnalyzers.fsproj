@@ -31,6 +31,7 @@
     <Compile Include="BoolFormula.fs" />
     <Compile Include="EnumFlags.fs" />
     <Compile Include="BlockingCallsAnalyzer.fs" />
+    <Compile Include="DiscardedAsyncWorkAnalyzer.fs" />
     <Compile Include="EarlyReturnAnalyzer.fs" />
     <Compile Include="MissingCancellationTokenAnalyzer.fs" />
     <Compile Include="ReferenceEqualsAnalyzer.fs" />
