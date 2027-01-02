@@ -188,6 +188,12 @@ This analyzer highlights those non-terminal `return` calls so you can restructur
 
 (GPT-5 wanted me to clarify this point, although I think nobody would expect different behaviour: we *don't* flag `return` statements after a `use` call, even though disposal is code that runs after the `return` statement. Leaving the scope by any means, including a `return`, should intuitively trigger the disposal; which is indeed what happens.)
 
+## ExceptionStackTraceAnalyzer
+
+Checks `with ex -> raise ex` and a final `raise ex` after logging in a simple synchronous handler. Requires the same caught symbol. Skips lambdas and computation-expression handlers because `reraise ()` support depends on the language version.
+
+Suppress with `fsharpanalyzer: ignore-line WOOF-RETHROW`.
+
 ## ThrowingInDisposeAnalyzer
 
 Bans raising all exceptions in a `Dispose` implementation that would escape a `try/with`.
